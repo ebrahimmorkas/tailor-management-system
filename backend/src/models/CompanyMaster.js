@@ -1,0 +1,122 @@
+import mongoose from 'mongoose';
+import { auditFields } from './common/auditFields.js';
+
+// CompanyMaster: what ONE vendor has bought - one document per vendor.
+//
+// Holds the vendor's feature switches (each paired with the WebsiteMaster
+// field of the same name - both must be on, see checkFeatureOnOrOff in
+// utils/common.js), their limits (numberOfUsersAllowed, ...), and the
+// modules assigned to them (assignedModules, see checkModuleAssigned).
+//
+// No HTTP write API: edited by the platform owner only (seeds / scripts).
+// After changing it, delete the vendor's Redis key
+// (redisKeys.companyMaster(vendorId)) or wait for it to expire.
+const companyMasterSchema = new mongoose.Schema({
+    vendorId: {
+        type: mongoose.Types.ObjectId,
+        ref: 'Vendor',
+        required: true,
+        unique: true,
+        index: true
+    },
+
+    // Email / SMS
+    isSendingEmailFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isEmailVerificationFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isSendingSMSFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isMobileVerificationFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+
+    // Files
+    isPDFDownloadableFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Largest file this vendor may upload, in MB.
+    fileUploadSize: {
+        type: Number,
+        default: 5,
+        min: 0
+    },
+
+    // Modules
+    // Which ModuleMaster modules this vendor may use, and for how long.
+    // See moduleMasterService.isAssignmentActive.
+    assignedModules: {
+        type: [
+            {
+                moduleId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'ModuleMaster',
+                    required: true
+                },
+                // When this vendor's access to the module actually begins.
+                // May be in the future (e.g. access granted ahead of a
+                // billing cycle).
+                startDate: {
+                    type: Date,
+                    default: null
+                },
+                // null = no expiry.
+                expiryDate: {
+                    type: Date,
+                    default: null
+                },
+                // When the assignment itself was made (audit timestamp) -
+                // distinct from startDate, which is when access takes effect.
+                assignedAt: {
+                    type: Date,
+                    default: null
+                },
+                // null while the assignment is active; set when revoked.
+                revokedAt: {
+                    type: Date,
+                    default: null
+                }
+            }
+        ],
+        default: [],
+        _id: false
+    },
+    // End of Modules
+
+    // Users
+    // Most user accounts this vendor may have - checked on registration.
+    // null = no limit.
+    numberOfUsersAllowed: {
+        type: Number,
+        default: null,
+        min: 0
+    },
+    isForgotPasswordFunctionalityOn: {
+        type: Boolean,
+        default: false
+    },
+    // Off by default - a sensitive capability, opt-in per vendor.
+    isPasswordChangeFeatureByAdminAllowed: {
+        type: Boolean,
+        default: false
+    },
+    isAdminAddingUserFeatureAllowed: {
+        type: Boolean,
+        default: false
+    },
+    // End of Users
+
+    ...auditFields
+}, {
+    timestamps: true
+});
+
+export default mongoose.model('CompanyMaster', companyMasterSchema);

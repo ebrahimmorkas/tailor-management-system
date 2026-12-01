@@ -1,0 +1,72 @@
+import mongoose from 'mongoose';
+import { auditFields } from './common/auditFields.js';
+
+// WebsiteMaster: the PLATFORM-WIDE switchboard - a single document.
+//
+// A feature works for a vendor only when it is ON here AND ON in that
+// vendor's CompanyMaster (see checkFeatureOnOrOff in utils/common.js).
+// Turning a feature OFF here turns it off for EVERY vendor at once (e.g. a
+// bug was found) without touching anyone's CompanyMaster - turning it back
+// ON restores exactly the vendors who had it.
+//
+// Every feature flag here has a field of the SAME NAME in CompanyMaster.
+// No HTTP write API: edited by the platform owner only (seeds / scripts).
+const websiteMasterSchema = new mongoose.Schema({
+    // Messages shown when a feature is refused
+    temporaryFeatureOffMessage: {
+        type: String,
+        default: 'This feature is temporarily unavailable. Please check back later.'
+    },
+    featureDisabledForVendorMessage: {
+        type: String,
+        default: 'This feature is not enabled for your account. Please contact support.'
+    },
+    featureDisabledMessageForClient: {
+        type: String,
+        default: 'This feature is disabled for this store.'
+    },
+
+    // Email / SMS
+    isSendingEmailFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isEmailVerificationFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isSendingSMSFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    isMobileVerificationFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+
+    // Files
+    isPDFDownloadableFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
+    // Users
+    isForgotPasswordFunctionalityOn: {
+        type: Boolean,
+        default: false
+    },
+    isPasswordChangeFeatureByAdminAllowed: {
+        type: Boolean,
+        default: false
+    },
+    isAdminAddingUserFeatureAllowed: {
+        type: Boolean,
+        default: false
+    },
+
+    ...auditFields
+}, {
+    timestamps: true
+});
+
+export default mongoose.model('WebsiteMaster', websiteMasterSchema);

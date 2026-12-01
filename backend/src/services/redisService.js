@@ -1,0 +1,171 @@
+import { getRedisClient } from '../config/redisConfig.js';
+import logger from '../utils/logger.js';
+
+const DEFAULT_TTL = 3600;
+
+class RedisService {
+  isRedisEnabled() {
+    return process.env.IS_REDIS_SERVER_ON === "1";
+  }
+
+  getClient() {
+    const client = getRedisClient();
+
+    if (!client) {
+      logger.logDebug("Redis not available");
+      return null;
+    }
+
+    return client;
+  }
+
+  validateKey(key) {
+    if (!key || typeof key !== "string") {
+      logger.logWarning("Invalid redis key", { key });
+    }
+  }
+
+  safeParse(data, key) {
+    try {
+      return JSON.parse(data);
+    } catch (err) {
+      logger.logWarning("Invalid JSON in Redis", { key, data });
+      return null;
+    }
+  }
+
+  async get(key) {
+    try {
+      this.validateKey(key);
+
+      if (!this.isRedisEnabled()) return null;
+
+      const client = this.getClient();
+      if (!client) return null;
+
+      const data = await client.get(key);
+
+      if (data === null) {
+        logger.logDebug("Cache MISS", { key });
+        return null;
+      }
+
+      logger.logDebug("Cache HIT", { key });
+
+      return this.safeParse(data, key);
+    } catch (err) {
+      logger.logWarning("Redis GET error", { key, err });
+      return null;
+    }
+  }
+
+  async set(key, value, ttl = DEFAULT_TTL) {
+    try {
+      this.validateKey(key);
+
+      if (!this.isRedisEnabled()) return false;
+
+      const client = this.getClient();
+      if (!client) return false;
+
+      if (ttl <= 0) ttl = DEFAULT_TTL;
+
+      await client.setEx(key, ttl, JSON.stringify(value));
+
+      logger.logDebug("Cache SET", { key, ttl });
+
+      return true;
+    } catch (err) {
+      logger.logWarning("Redis SET error", { key, err });
+      return false;
+    }
+  }
+
+  async del(key) {
+    try {
+      this.validateKey(key);
+
+      if (!this.isRedisEnabled()) return false;
+
+      const client = this.getClient();
+      if (!client) return false;
+
+      await client.del(key);
+
+      logger.logDebug("Cache DEL", { key });
+
+      return true;
+    } catch (err) {
+      logger.logWarning("Redis DEL error", { key, err });
+      return false;
+    }
+  }
+
+  // Generic distributed lock (SET NX PX) - used to make a periodic background
+  // job safe to run even if the app is ever scaled to multiple instances, so
+  // only one instance's tick actually executes at a time. When Redis is
+  // disabled, there is by definition only one process coordinating
+  // anything, so the lock is trivially "acquired".
+  async acquireLock(key, ttlSeconds) {
+    try {
+      this.validateKey(key);
+
+      if (!this.isRedisEnabled()) return true;
+
+      const client = this.getClient();
+      if (!client) return true;
+
+      const result = await client.set(key, '1', { NX: true, PX: ttlSeconds * 1000 });
+      return result !== null;
+    } catch (err) {
+      logger.logWarning("Redis acquireLock error", { key, err });
+      return false;
+    }
+  }
+
+  async releaseLock(key) {
+    try {
+      this.validateKey(key);
+
+      if (!this.isRedisEnabled()) return;
+
+      const client = this.getClient();
+      if (!client) return;
+
+      await client.del(key);
+    } catch (err) {
+      logger.logWarning("Redis releaseLock error", { key, err });
+    }
+  }
+
+  async getOrSet(key, fetchFunction, ttl = DEFAULT_TTL) {
+    try {
+      this.validateKey(key);
+
+      const cached = await this.get(key);
+
+      if (cached !== null) return cached;
+
+      logger.logDebug("Cache MISS - fetching", { key });
+
+      const freshData = await fetchFunction();
+
+      if (freshData !== null && freshData !== undefined) {
+        await this.set(key, freshData, ttl);
+      }
+
+      return freshData;
+    } catch (err) {
+      logger.logWarning("Redis getOrSet error", { key, err });
+
+      try {
+        return await fetchFunction();
+      } catch (fetchErr) {
+        logger.logWarning("Fallback fetch failed", { key, fetchErr });
+        throw fetchErr;
+      }
+    }
+  }
+}
+
+export default new RedisService();

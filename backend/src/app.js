@@ -14,6 +14,7 @@ import measurementMasterRoutes from './routes/measurementMasterRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
 import companySettingsRoutes from './routes/companySettingsRoutes.js';
 import typesOfClothesRoutes from './routes/typesOfClothesRoutes.js';
+import roleMasterRoutes from './routes/roleMasterRoutes.js';
 
 const app = express();
 
@@ -72,6 +73,7 @@ app.use('/api/measurement-master', measurementMasterRoutes);
 app.use('/api/customers', customerRoutes);
 app.use('/api/company-settings', companySettingsRoutes);
 app.use('/api/types-of-clothes', typesOfClothesRoutes);
+app.use('/api/role-master', roleMasterRoutes);
 
 // Must stay after every route.
 app.use(notFound);

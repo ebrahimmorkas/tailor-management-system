@@ -55,7 +55,9 @@ runSeed('seedVendor', async () => {
                 isTypesOfClothesFeatureOn: true,
                 numberOfTypesOfClothesAllowed: UNLIMITED,
                 isSubTypesOfClothesFeatureOn: true,
-                numberOfSubTypesOfClothesAllowed: UNLIMITED
+                numberOfSubTypesOfClothesAllowed: UNLIMITED,
+                isRoleMasterFeatureOn: true,
+                numberOfRolesAllowed: 5
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

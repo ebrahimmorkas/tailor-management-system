@@ -6,17 +6,21 @@ import { runSeed } from './seedUtils.js';
 // The admin panel sections. isSystemModule: true = core, assigned to every
 // vendor and never gated behind a feature flag. A non-system module's flag
 // is listed in MODULE_FEATURE_FLAG (services/moduleMasterService.js).
+// availablePermissions = the operations a Role Master role can allow in the
+// module (models/ModuleMaster.js MODULE_PERMISSIONS); empty = cannot be put
+// in a role.
 // Add new modules here as features are built.
 //
 // Safe to re-run: matched by code and updated in place.
 const modules = [
-    { moduleName: 'Dashboard', shortModuleName: 'Dashboard', code: 'DASHBOARD', precedence: 1, isSystemModule: true, description: 'Admin dashboard overview.' },
-    { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: false, searchKeywords: ['customer', 'customers', 'client', 'bill', 'phone', 'its'], description: 'Customer management.' },
-    { moduleName: 'Add User', shortModuleName: 'Add User', code: 'ADD_USER', precedence: 2.1, isSystemModule: false, description: 'Admin-created customer accounts.' },
-    { moduleName: 'Measurement Master', shortModuleName: 'Measurements', code: 'MEASUREMENT_MASTER', precedence: 3, isSystemModule: false, searchKeywords: ['measurement', 'measurements', 'size', 'body'], description: 'Names of the measurements the vendor takes (Chest, Waist, ...).' },
-    { moduleName: 'Types of Clothes', shortModuleName: 'Types of Clothes', code: 'TYPES_OF_CLOTHES', precedence: 3.1, isSystemModule: false, searchKeywords: ['cloth', 'clothes', 'type', 'types', 'sub type', 'garment', 'kurta'], description: 'The types of clothes the vendor stitches (Kurta, Izar, ...) and their sub types.' },
-    { moduleName: 'Orders', shortModuleName: 'Orders', code: 'ORDERS', precedence: 4, isSystemModule: true, description: 'Tailoring order management.' },
-    { moduleName: 'Company Settings', shortModuleName: 'Company Settings', code: 'COMPANY_SETTINGS', precedence: 99, isSystemModule: true, description: "Vendor's own store configuration." }
+    { moduleName: 'Dashboard', shortModuleName: 'Dashboard', code: 'DASHBOARD', precedence: 1, isSystemModule: true, description: 'Admin dashboard overview.', availablePermissions: [] },
+    { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: false, searchKeywords: ['customer', 'customers', 'client', 'bill', 'phone', 'its'], description: 'Customer management.', availablePermissions: ['view', 'create', 'edit', 'delete', 'changeStatus'] },
+    { moduleName: 'Add User', shortModuleName: 'Add User', code: 'ADD_USER', precedence: 2.1, isSystemModule: false, description: 'Admin-created customer accounts.', availablePermissions: ['view', 'create'] },
+    { moduleName: 'Measurement Master', shortModuleName: 'Measurements', code: 'MEASUREMENT_MASTER', precedence: 3, isSystemModule: false, searchKeywords: ['measurement', 'measurements', 'size', 'body'], description: 'Names of the measurements the vendor takes (Chest, Waist, ...).', availablePermissions: ['view', 'create', 'edit', 'delete', 'changeStatus', 'reorder'] },
+    { moduleName: 'Types of Clothes', shortModuleName: 'Types of Clothes', code: 'TYPES_OF_CLOTHES', precedence: 3.1, isSystemModule: false, searchKeywords: ['cloth', 'clothes', 'type', 'types', 'sub type', 'garment', 'kurta'], description: 'The types of clothes the vendor stitches (Kurta, Izar, ...) and their sub types.', availablePermissions: ['view', 'create', 'edit', 'delete', 'changeStatus', 'reorder'] },
+    { moduleName: 'Orders', shortModuleName: 'Orders', code: 'ORDERS', precedence: 4, isSystemModule: true, description: 'Tailoring order management.', availablePermissions: ['view', 'create', 'edit', 'delete', 'changeStatus'] },
+    { moduleName: 'Role Master', shortModuleName: 'Role Master', code: 'ROLE_MASTER', precedence: 5, isSystemModule: false, searchKeywords: ['role', 'roles', 'permission', 'permissions', 'access', 'staff'], description: 'Roles for staff users: which modules and operations each role may use.', availablePermissions: ['view', 'create', 'edit', 'delete'] },
+    { moduleName: 'Company Settings', shortModuleName: 'Company Settings', code: 'COMPANY_SETTINGS', precedence: 99, isSystemModule: true, description: "Vendor's own store configuration.", availablePermissions: ['view', 'edit'] }
 ];
 
 // Modules that no longer exist - removed for good on every run (their

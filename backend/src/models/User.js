@@ -73,6 +73,13 @@ const userSchema = new mongoose.Schema({
         default: 'user',
         required: true
     },
+    // The vendor's Role Master role (models/Role.js) that decides which
+    // modules / operations this user may use. null = no role.
+    roleId: {
+        type: mongoose.Types.ObjectId,
+        ref: 'Role',
+        default: null
+    },
     // When the user last signed in, signed up, or came back with a still
     // logged-in session (authService.refreshAccessToken, at most once per
     // LAST_LOGIN_TOUCH_INTERVAL_MS). null = never logged in.
@@ -87,6 +94,9 @@ const userSchema = new mongoose.Schema({
 });
 
 userSchema.index({ vendorId: 1, username: 1 }, { unique: true });
+// "Which users have this role" (Role Master). Sparse: users without a role
+// cost no index space.
+userSchema.index({ vendorId: 1, roleId: 1 }, { partialFilterExpression: { roleId: { $type: 'objectId' } } });
 userSchema.index({ vendorId: 1, email: 1 }, { unique: true });
 userSchema.index({ vendorId: 1, phone_no: 1 }, { unique: true });
 userSchema.index(

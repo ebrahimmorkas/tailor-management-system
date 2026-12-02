@@ -6,21 +6,23 @@ import {
   ClothesIcon,
   OrdersIcon,
   CompanySettingsIcon,
+  RoleIcon,
 } from './icons';
 
 // moduleCode ties each nav item to its backend ModuleMaster.code (see
 // backend/seeds/seedModuleMaster.js) - filterNavItemsByAssignedModules uses
-// it to hide a section the vendor's admin isn't currently assigned.
-// featureFlag (optional) is the WebsiteMaster/CompanyMaster flag that must
-// also be on - filterNavItemsByFeatureAccess hides the item when it is off.
+// it to hide a section the vendor isn't currently assigned. The backend's
+// assigned list already leaves out a module switched off platform-wide; a
+// module switched off only for this vendor stays listed and opens read-only.
 // Add an entry here whenever a new module is built.
 export const DEFAULT_NAV_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: DashboardIcon, moduleCode: 'DASHBOARD' },
-  { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS', featureFlag: 'isCustomersModuleFeatureOn' },
-  { key: 'addUser', label: 'Add User', icon: AddUserIcon, moduleCode: 'ADD_USER', featureFlag: 'isAdminAddingUserFeatureAllowed' },
-  { key: 'measurementMaster', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER', featureFlag: 'isMeasurementMasterFeatureOn' },
-  { key: 'typesOfClothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES', featureFlag: 'isTypesOfClothesFeatureOn' },
+  { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS' },
+  { key: 'addUser', label: 'Add User', icon: AddUserIcon, moduleCode: 'ADD_USER' },
+  { key: 'measurementMaster', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER' },
+  { key: 'typesOfClothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES' },
   { key: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
+  { key: 'roleMaster', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
   { key: 'companySettings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];
 
@@ -35,17 +37,4 @@ export const DEFAULT_NAV_ITEMS = [
 export const filterNavItemsByAssignedModules = (items, assignedCodes) => {
   if (!assignedCodes) return items;
   return items.filter((item) => !item.moduleCode || assignedCodes.has(item.moduleCode));
-};
-
-/**
- * Hides nav items whose featureFlag is switched off for this vendor (vendor
- * flag AND platform flag). `featureAccess` null means still loading / lookup
- * failed: show everything.
- *
- * @param {Array} items
- * @param {Object<string, boolean>|null} featureAccess
- */
-export const filterNavItemsByFeatureAccess = (items, featureAccess) => {
-  if (!featureAccess) return items;
-  return items.filter((item) => !item.featureFlag || featureAccess[item.featureFlag] !== false);
 };

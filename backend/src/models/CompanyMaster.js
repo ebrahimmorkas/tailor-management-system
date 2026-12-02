@@ -4,6 +4,7 @@ import { DEFAULT_MEASUREMENTS_ALLOWED } from './MeasurementMaster.js';
 import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
 import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
+import { DEFAULT_ROLES_ALLOWED } from './Role.js';
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -181,6 +182,21 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Types of Clothes
+
+    // Role Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its roles - no create / update / delete.
+    isRoleMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Most roles (active + inactive) this vendor may have. null = no limit.
+    numberOfRolesAllowed: {
+        type: Number,
+        default: DEFAULT_ROLES_ALLOWED,
+        min: 0
+    },
+    // End of Role Master
 
     ...auditFields
 }, {

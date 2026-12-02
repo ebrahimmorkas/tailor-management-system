@@ -91,6 +91,14 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Role Master
+    // Off here = the Role Master module is unavailable to every vendor: no
+    // read, no write.
+    isRoleMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     ...auditFields
 }, {
     timestamps: true

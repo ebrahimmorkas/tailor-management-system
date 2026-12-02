@@ -56,41 +56,62 @@ const fetchModuleByCode = async (code) => {
 // usable right now" - shared by checkModuleAssigned (per-route gate) and
 // fetchAssignedModulesForVendor (sidebar listing) so the two never drift apart.
 const isAssignmentActive = (assignment, now = new Date()) => {
-    if (!assignment || assignment.revokedAt) return false;
-    if (assignment.startDate && now < new Date(assignment.startDate)) return false;
-    if (assignment.expiryDate && now > new Date(assignment.expiryDate)) return false;
-    return true;
+    try {
+        if (!assignment || assignment.revokedAt) return false;
+        if (assignment.startDate && now < new Date(assignment.startDate)) return false;
+        if (assignment.expiryDate && now > new Date(assignment.expiryDate)) return false;
+        return true;
+    } catch (err) {
+        throw err;
+    }
 };
 
 // Maps a non-system module's code to the boolean flag (present on BOTH
 // WebsiteMaster and CompanyMaster) that actually turns that feature on. A
 // module with no entry here (the system modules) has no such flag, so it is
-// never gated by isModuleFeatureEnabled. A module mapped to a list needs
-// every one of those flags on.
+// never gated by these checks. A module mapped to a list needs every one of
+// those flags on.
 const MODULE_FEATURE_FLAG = {
     ADD_USER: 'isAdminAddingUserFeatureAllowed',
     MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
     CUSTOMERS: 'isCustomersModuleFeatureOn',
-    TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn'
+    TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn',
+    ROLE_MASTER: 'isRoleMasterFeatureOn'
 };
 
-const getModuleFeatureFlags = (moduleCode) => [].concat(MODULE_FEATURE_FLAG[moduleCode] || []);
+const getModuleFeatureFlags = (moduleCode) => {
+    try {
+        return [].concat(MODULE_FEATURE_FLAG[moduleCode] || []);
+    } catch (err) {
+        throw err;
+    }
+};
 
-// A module can be actively assigned yet still be effectively off if its
-// feature flag is off on either master - this catches that for sidebar
-// display. Modules with no mapped flag are always considered enabled here.
+// Fully usable (read AND write): flag on in BOTH masters.
 const isModuleFeatureEnabled = (moduleCode, websiteMasterData, companyMasterData) => {
-    const flags = getModuleFeatureFlags(moduleCode);
-    if (flags.length === 0) return true;
-    return flags.every((flag) => !!(websiteMasterData?.[flag] && companyMasterData?.[flag]));
+    try {
+        return getModuleFeatureFlags(moduleCode)
+            .every((flag) => !!(websiteMasterData?.[flag] && companyMasterData?.[flag]));
+    } catch (err) {
+        throw err;
+    }
 };
 
-// Resolves companyMasterData.assignedModules (raw moduleId + dates) into the
-// currently-active modules' codes/names - what the admin frontend uses to
-// decide which sidebar sections to show for this vendor. A module must be
-// both actively assigned AND (for non-system modules) have its feature flag
-// on in both WebsiteMaster and CompanyMaster to show up here.
-const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterData) => {
+// Shown at all (at least readable): flag on in WebsiteMaster. The vendor's
+// own CompanyMaster flag off only makes the module read-only - it stays in
+// the sidebar (same rule as checkFeatureAccess(flag, 'read')).
+const isModuleVisible = (moduleCode, websiteMasterData) => {
+    try {
+        return getModuleFeatureFlags(moduleCode).every((flag) => !!websiteMasterData?.[flag]);
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The modules this vendor can open right now: actively assigned AND (for
+// non-system modules) switched on platform-wide, in precedence order.
+// Raw module documents (internal use - ids are not encoded).
+const fetchVisibleModulesForVendor = async (companyMasterData, websiteMasterData) => {
     try {
         const allModulesResult = await fetchAllActiveModules();
         if (!allModulesResult.isSuccess) {
@@ -101,15 +122,35 @@ const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterDat
         const assignedModules = companyMasterData?.assignedModules || [];
         const now = new Date();
 
-        const activeModules = assignedModules
+        const modules = assignedModules
             .filter((assignment) => isAssignmentActive(assignment, now))
             .map((assignment) => modulesById.get(assignment.moduleId.toString()))
-            .filter(Boolean)
-            .filter((module) => isModuleFeatureEnabled(module.code, websiteMasterData, companyMasterData))
-            .map((module) => ({ code: module.code, moduleName: module.moduleName, precedence: module.precedence }))
+            .filter((module) => module && isModuleVisible(module.code, websiteMasterData))
             .sort((a, b) => a.precedence - b.precedence);
 
-        return common.returnResult(true, 200, 'Assigned modules fetched successfully', { modules: activeModules });
+        return common.returnResult(true, 200, 'Visible modules fetched successfully', { modules });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// What the admin frontend uses to decide which sidebar sections to show.
+// readOnly = shown, but this vendor's own feature flag is off (no writes).
+const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterData) => {
+    try {
+        const result = await fetchVisibleModulesForVendor(companyMasterData, websiteMasterData);
+        if (!result.isSuccess) {
+            return result;
+        }
+
+        const modules = result.meta.modules.map((module) => ({
+            code: module.code,
+            moduleName: module.moduleName,
+            precedence: module.precedence,
+            readOnly: !isModuleFeatureEnabled(module.code, websiteMasterData, companyMasterData)
+        }));
+
+        return common.returnResult(true, 200, 'Assigned modules fetched successfully', { modules });
     } catch (err) {
         throw err;
     }
@@ -123,5 +164,7 @@ export default {
     MODULE_FEATURE_FLAG,
     getModuleFeatureFlags,
     isModuleFeatureEnabled,
+    isModuleVisible,
+    fetchVisibleModulesForVendor,
     fetchAssignedModulesForVendor
 };

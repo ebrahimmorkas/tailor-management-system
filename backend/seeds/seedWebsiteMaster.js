@@ -40,7 +40,10 @@ const WEBSITE_MASTER = {
 
     // Types of Clothes
     isTypesOfClothesFeatureOn: true,
-    isSubTypesOfClothesFeatureOn: true
+    isSubTypesOfClothesFeatureOn: true,
+
+    // Role Master
+    isRoleMasterFeatureOn: true
 };
 
 runSeed('seedWebsiteMaster', async () => {

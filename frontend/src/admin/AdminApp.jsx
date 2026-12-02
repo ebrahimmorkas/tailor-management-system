@@ -1,7 +1,6 @@
 import { useAuth } from './features/login/hooks/useAuth';
 import LoginPage from './features/login/pages/LoginPage';
 import { useAssignedModules } from './modules/hooks/useAssignedModules';
-import { useFeatureAccess } from './modules/hooks/useFeatureAccess';
 import { useSessionStorageState } from '../hooks/useSessionStorageState';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
@@ -9,7 +8,8 @@ import MeasurementMasterPage from './features/measurementMaster/pages/Measuremen
 import CustomersPage from './features/customers/pages/CustomersPage';
 import CompanySettingsPage from './features/companySettings/pages/CompanySettingsPage';
 import TypesOfClothesPage from './features/typesOfClothes/pages/TypesOfClothesPage';
-import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules, filterNavItemsByFeatureAccess } from '../components/ui/Sidebar';
+import RoleMasterPage from './features/roleMaster/pages/RoleMasterPage';
+import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
   acc[item.key] = item.label;
@@ -18,8 +18,9 @@ const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
 
 /**
  * The admin panel (/admin). Not logged in -> LoginPage. Logged in -> the
- * sidebar, showing only the modules assigned to this vendor whose feature is
- * on (ModuleMaster + CompanyMaster + WebsiteMaster), and the active page.
+ * sidebar, showing the modules assigned to this vendor that are switched on
+ * platform-wide (a module switched off only for this vendor still shows and
+ * opens read-only), and the active page.
  *
  * To add a module's page: build it under admin/features/<name>/pages and add
  * a branch to renderPage below (its sidebar entry lives in
@@ -28,8 +29,7 @@ const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
 function AdminApp() {
   const { isAuthenticated, isLoading, user, logout } = useAuth();
   const { assignedCodes } = useAssignedModules(isAuthenticated);
-  const featureAccess = useFeatureAccess(isAuthenticated);
-  const navItems = filterNavItemsByFeatureAccess(filterNavItemsByAssignedModules(DEFAULT_NAV_ITEMS, assignedCodes), featureAccess);
+  const navItems = filterNavItemsByAssignedModules(DEFAULT_NAV_ITEMS, assignedCodes);
   const [activePage, setActivePage] = useSessionStorageState('tms.admin.activePage', 'dashboard');
 
   // The stored page may not be assigned to this vendor (any more) - fall back
@@ -57,6 +57,8 @@ function AdminApp() {
         return <MeasurementMasterPage />;
       case 'typesOfClothes':
         return <TypesOfClothesPage />;
+      case 'roleMaster':
+        return <RoleMasterPage />;
       case 'companySettings':
         return <CompanySettingsPage />;
       // case 'orders': return <OrdersPage />;

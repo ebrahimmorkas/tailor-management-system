@@ -221,3 +221,10 @@ export const ClothesIcon = (props) => (
     <path d="M9 3.75a3 3 0 006 0" />
   </svg>
 );
+
+export const RoleIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M12 2.25l7.5 3v5.25c0 4.556-3.13 8.69-7.5 9.75-4.37-1.06-7.5-5.194-7.5-9.75V5.25l7.5-3z" />
+    <path d="M9 11.25l2.25 2.25L15 9.75" />
+  </svg>
+);

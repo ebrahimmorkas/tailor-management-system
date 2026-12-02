@@ -68,7 +68,8 @@ const isAssignmentActive = (assignment, now = new Date()) => {
 // never gated by isModuleFeatureEnabled. A module mapped to a list needs
 // every one of those flags on.
 const MODULE_FEATURE_FLAG = {
-    ADD_USER: 'isAdminAddingUserFeatureAllowed'
+    ADD_USER: 'isAdminAddingUserFeatureAllowed',
+    MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn'
 };
 
 const getModuleFeatureFlags = (moduleCode) => [].concat(MODULE_FEATURE_FLAG[moduleCode] || []);

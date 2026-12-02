@@ -64,6 +64,13 @@ const websiteMasterSchema = new mongoose.Schema({
         default: false
     },
 
+    // Measurement Master
+    // Off here = the module is unavailable to every vendor: no read, no write.
+    isMeasurementMasterFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+
     ...auditFields
 }, {
     timestamps: true

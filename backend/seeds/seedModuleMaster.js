@@ -1,4 +1,5 @@
 import ModuleMaster from '../src/models/ModuleMaster.js';
+import CompanyMaster from '../src/models/CompanyMaster.js';
 import redisKeys from '../src/utils/redisKeys.js';
 import { runSeed } from './seedUtils.js';
 
@@ -12,12 +13,30 @@ const modules = [
     { moduleName: 'Dashboard', shortModuleName: 'Dashboard', code: 'DASHBOARD', precedence: 1, isSystemModule: true, description: 'Admin dashboard overview.' },
     { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: true, description: 'Customer management.' },
     { moduleName: 'Add User', shortModuleName: 'Add User', code: 'ADD_USER', precedence: 2.1, isSystemModule: false, description: 'Admin-created customer accounts.' },
-    { moduleName: 'Measurements', shortModuleName: 'Measurements', code: 'MEASUREMENTS', precedence: 3, isSystemModule: true, description: 'Customer body measurements.' },
+    { moduleName: 'Measurement Master', shortModuleName: 'Measurements', code: 'MEASUREMENT_MASTER', precedence: 3, isSystemModule: false, searchKeywords: ['measurement', 'measurements', 'size', 'body'], description: 'Names of the measurements the vendor takes (Chest, Waist, ...).' },
     { moduleName: 'Orders', shortModuleName: 'Orders', code: 'ORDERS', precedence: 4, isSystemModule: true, description: 'Tailoring order management.' },
     { moduleName: 'Company Settings', shortModuleName: 'Company Settings', code: 'COMPANY_SETTINGS', precedence: 99, isSystemModule: true, description: "Vendor's own store configuration." }
 ];
 
+// Modules that no longer exist - removed for good on every run (their
+// unique names/codes are freed) along with every vendor's assignment of them.
+const REMOVED_MODULE_CODES = ['MEASUREMENTS'];
+
+const removeObsoleteModules = async () => {
+    const removed = await ModuleMaster.find({ code: { $in: REMOVED_MODULE_CODES } }, { _id: 1 }).lean();
+    if (removed.length === 0) return [];
+    const removedIds = removed.map((m) => m._id);
+    const affectedVendors = await CompanyMaster.find({ 'assignedModules.moduleId': { $in: removedIds } }, { vendorId: 1 }).lean();
+    await CompanyMaster.updateMany(
+        { 'assignedModules.moduleId': { $in: removedIds } },
+        { $pull: { assignedModules: { moduleId: { $in: removedIds } } } }
+    );
+    await ModuleMaster.deleteMany({ _id: { $in: removedIds } });
+    return affectedVendors.map((c) => redisKeys.companyMaster(c.vendorId));
+};
+
 runSeed('seedModuleMaster', async () => {
+    const companyMasterKeysToClear = await removeObsoleteModules();
     for (const moduleData of modules) {
         await ModuleMaster.findOneAndUpdate(
             { code: moduleData.code },
@@ -27,6 +46,6 @@ runSeed('seedModuleMaster', async () => {
     }
     return {
         message: `${modules.length} modules upserted`,
-        redisKeysToClear: [redisKeys.moduleMaster()]
+        redisKeysToClear: [redisKeys.moduleMaster(), ...companyMasterKeysToClear]
     };
 });

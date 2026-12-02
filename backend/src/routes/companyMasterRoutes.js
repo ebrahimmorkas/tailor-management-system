@@ -5,6 +5,6 @@ import authorize from '../middlewares/authorize.js';
 
 const router = Router();
 
-router.get('/get-company-master-data', authenticate, authorize('admin'), companyMasterController.getCompanyMasterData);
+router.get('/get-company-master-data', authenticate, authorize('owner'), companyMasterController.getCompanyMasterData);
 
 export default router;

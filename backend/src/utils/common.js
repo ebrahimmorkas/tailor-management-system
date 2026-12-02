@@ -169,8 +169,8 @@ const decryptSecret = (encryptedText) => {
 // identity, the tenant, and the audit trail (set only by these helpers).
 const PROTECTED_FIELDS = [
   '_id', '__v', 'vendorId', 'createdAt', 'updatedAt',
-  'createdBy', 'updatedBy', 'deletedBy', 'deletedDate',
-  'activeMarkedBy', 'activeMarkedDate', 'inActiveMarkedBy', 'inactiveMarkedDate'
+  'createdBy', 'updatedBy', 'deletedBy', 'deletedAt',
+  'activeMarkedBy', 'activeMarkedDate', 'inActiveMarkedBy', 'inActiveMarkedDate'
 ];
 
 const STATUS_LABELS = { A: 'active', I: 'inactive' };
@@ -219,7 +219,7 @@ const stripProtectedFields = (data, { keepStatus = false } = {}) => {
 const buildStatusChange = (status, userId, now = new Date()) => (
   status === 'A'
     ? { status: 'A', activeMarkedBy: userId || null, activeMarkedDate: now }
-    : { status: 'I', inActiveMarkedBy: userId || null, inactiveMarkedDate: now }
+    : { status: 'I', inActiveMarkedBy: userId || null, inActiveMarkedDate: now }
 );
 
 // The status a clone may start with: 'A' or 'I' (a copy can never start deleted).
@@ -434,7 +434,7 @@ const changeDocumentsStatus = async (Model, vendorId, ids, status, userId, optio
 const activateDocument = (Model, vendorId, id, userId) => changeDocumentStatus(Model, vendorId, id, 'A', userId);
 
 /**
- * Marks one document of this vendor inactive (status 'I', inActiveMarkedBy, inactiveMarkedDate).
+ * Marks one document of this vendor inactive (status 'I', inActiveMarkedBy, inActiveMarkedDate).
  * @returns returnResult - meta { document, changed }
  */
 const deactivateDocument = (Model, vendorId, id, userId) => changeDocumentStatus(Model, vendorId, id, 'I', userId);
@@ -454,7 +454,7 @@ const activateDocuments = (Model, vendorId, ids, userId, options) => changeDocum
 const deactivateDocuments = (Model, vendorId, ids, userId, options) => changeDocumentsStatus(Model, vendorId, ids, 'I', userId, options);
 
 /**
- * Soft-deletes one document of this vendor: status 'D', deletedBy, deletedDate.
+ * Soft-deletes one document of this vendor: status 'D', deletedBy, deletedAt.
  * The document stays in the database but every helper treats it as gone.
  * @returns returnResult
  */
@@ -465,7 +465,7 @@ const deleteDocument = async (Model, vendorId, id, userId) => {
 
   const document = await Model.findOneAndUpdate(
     { _id: id, vendorId, status: { $ne: 'D' } },
-    { $set: { status: 'D', deletedBy: userId || null, deletedDate: new Date() } },
+    { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() } },
     { returnDocument: 'after', lean: true }
   );
   if (!document) return notFound(Model);
@@ -488,7 +488,7 @@ const deleteDocuments = async (Model, vendorId, ids, userId, options = {}) => {
 
   await Model.updateMany(
     { _id: { $in: foundIds }, vendorId, status: { $ne: 'D' } },
-    { $set: { status: 'D', deletedBy: userId || null, deletedDate: new Date() } }
+    { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() } }
   );
   return returnResult(true, 200, `${foundIds.length} ${Model.modelName} record(s) deleted`, { deletedIds: foundIds, missingIds });
 };

@@ -3,7 +3,7 @@ import Vendor from '../src/models/Vendor.js';
 import User from '../src/models/User.js';
 import { runSeed, getArg } from './seedUtils.js';
 
-// Creates a vendor's admin account (role 'admin'). Run after seedVendor.
+// Creates a vendor's admin account (role 'owner'). Run after seedVendor.
 //
 //   node seeds/seedUser.js --domain=localhost --name="Owner Name" --username=admin
 //        --email=owner@example.com --phone=9876543210
@@ -33,6 +33,11 @@ runSeed('seedUser', async () => {
 
     const existing = await User.findOne({ vendorId: vendor._id, email: admin.email, status: { $ne: 'D' } });
     if (existing) {
+        // Accounts created before the 'admin' role was renamed to 'owner'.
+        if (existing.role !== 'owner' && existing.role !== 'user') {
+            await User.updateOne({ _id: existing._id }, { $set: { role: 'owner' } });
+            return { message: `admin ${admin.email} already exists for ${domain} - role updated to owner` };
+        }
         return { message: `admin ${admin.email} already exists for ${domain} - left unchanged` };
     }
 
@@ -46,7 +51,7 @@ runSeed('seedUser', async () => {
         vendorId: vendor._id,
         password: await bcrypt.hash(password, Number(process.env.SALT_ROUNDS) || 12),
         authProvider: 'local',
-        role: 'admin',
+        role: 'owner',
         status: 'A'
     });
 

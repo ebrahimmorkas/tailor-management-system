@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import { DEFAULT_MEASUREMENTS_ALLOWED } from './MeasurementMaster.js';
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -113,6 +114,21 @@ const companyMasterSchema = new mongoose.Schema({
         default: false
     },
     // End of Users
+
+    // Measurement Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its measurements - no create / update / status / delete.
+    isMeasurementMasterFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    // Most measurements (active + inactive) this vendor may have. null = no limit.
+    numberOfMeasurementsAllowed: {
+        type: Number,
+        default: DEFAULT_MEASUREMENTS_ALLOWED,
+        min: 0
+    },
+    // End of Measurement Master
 
     ...auditFields
 }, {

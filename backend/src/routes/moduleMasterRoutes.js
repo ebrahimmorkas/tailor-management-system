@@ -5,7 +5,7 @@ import authorize from '../middlewares/authorize.js';
 
 const router = Router();
 
-router.get('/get-all-modules', authenticate, authorize('admin'), moduleMasterController.getAllModulesAdmin);
-router.get('/get-my-assigned-modules', authenticate, authorize('admin'), moduleMasterController.getMyAssignedModules);
+router.get('/get-all-modules', authenticate, authorize('owner'), moduleMasterController.getAllModulesAdmin);
+router.get('/get-my-assigned-modules', authenticate, authorize('owner'), moduleMasterController.getMyAssignedModules);
 
 export default router;

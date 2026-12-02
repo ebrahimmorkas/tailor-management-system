@@ -66,10 +66,10 @@ const userSchema = new mongoose.Schema({
         lowercase: true,
         trim: true
     },
-    // user = customer, admin = the vendor's admin panel user.
+    // user = customer, owner = the vendor's admin panel user.
     role: {
         type: String,
-        enum: ['user', 'admin'],
+        enum: ['user', 'owner'],
         default: 'user',
         required: true
     },

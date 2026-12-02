@@ -12,7 +12,7 @@ import {
 import { useToast } from '../../../../components/common/Toast';
 
 // Who may use /admin.
-const ADMIN_PANEL_ROLES = ['admin'];
+const ADMIN_PANEL_ROLES = ['owner'];
 
 /**
  * Owns the admin session: current user, login/logout, and a silent refresh on

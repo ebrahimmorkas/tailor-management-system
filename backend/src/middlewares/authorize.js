@@ -1,7 +1,7 @@
 import common from '../utils/common.js';
 
 // Only lets the listed roles through. Must run after authenticate:
-//   router.get('/x', authenticate, authorize('admin'), controller);
+//   router.get('/x', authenticate, authorize('owner'), controller);
 const authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user)

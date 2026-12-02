@@ -30,7 +30,10 @@ const WEBSITE_MASTER = {
     // Users
     isForgotPasswordFunctionalityOn: false,
     isPasswordChangeFeatureByAdminAllowed: true,
-    isAdminAddingUserFeatureAllowed: true
+    isAdminAddingUserFeatureAllowed: true,
+
+    // Measurement Master
+    isMeasurementMasterFeatureOn: true
 };
 
 runSeed('seedWebsiteMaster', async () => {

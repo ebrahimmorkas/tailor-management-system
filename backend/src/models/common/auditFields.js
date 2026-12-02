@@ -23,7 +23,7 @@ export const auditFields = {
         type: mongoose.Types.ObjectId,
         index: true
     },
-    deletedDate: {
+    deletedAt: {
         type: Date,
         default: null
     },
@@ -40,7 +40,7 @@ export const auditFields = {
         type: Date,
         default: null
     },
-    inactiveMarkedDate: {
+    inActiveMarkedDate: {
         type: Date,
         default: null
     }

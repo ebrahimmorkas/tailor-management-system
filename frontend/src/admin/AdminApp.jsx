@@ -5,6 +5,7 @@ import { useFeatureAccess } from './modules/hooks/useFeatureAccess';
 import { useSessionStorageState } from '../hooks/useSessionStorageState';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
+import MeasurementMasterPage from './features/measurementMaster/pages/MeasurementMasterPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules, filterNavItemsByFeatureAccess } from '../components/ui/Sidebar';
 
 const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
@@ -47,6 +48,8 @@ function AdminApp() {
 
   const renderPage = () => {
     switch (effectiveActivePage) {
+      case 'measurementMaster':
+        return <MeasurementMasterPage />;
       // case 'orders': return <OrdersPage />;
       default:
         return (

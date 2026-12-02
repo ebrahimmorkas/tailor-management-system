@@ -3,7 +3,7 @@ import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
 // Factory - the module code is fixed per route, e.g.:
-//   router.post('/x', authenticate, authorize('admin'), checkModuleAssigned('ORDERS'), controller);
+//   router.post('/x', authenticate, authorize('owner'), checkModuleAssigned('ORDERS'), controller);
 // Must run after vendorDetection + ensureVendorDataCached, since it reads
 // req.companyMasterData off the request rather than re-fetching it.
 const checkModuleAssigned = (code) => {

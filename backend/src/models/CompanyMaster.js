@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
 import { DEFAULT_MEASUREMENTS_ALLOWED } from './MeasurementMaster.js';
+import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -129,6 +130,27 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Measurement Master
+
+    // Customers
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its customers - no create / update / status / delete.
+    isCustomersModuleFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    // Most customers (active + inactive) this vendor may have. null = no limit.
+    numberOfCustomersAllowed: {
+        type: Number,
+        default: DEFAULT_CUSTOMERS_ALLOWED,
+        min: 0
+    },
+    // true = the ITS number field exists for this vendor (form, list, search,
+    // responses). false = it is hidden everywhere and never written.
+    displayITSNumberField: {
+        type: Boolean,
+        default: false
+    },
+    // End of Customers
 
     ...auditFields
 }, {

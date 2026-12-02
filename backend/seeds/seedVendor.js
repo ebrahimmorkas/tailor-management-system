@@ -48,7 +48,10 @@ runSeed('seedVendor', async () => {
                 isPasswordChangeFeatureByAdminAllowed: true,
                 isAdminAddingUserFeatureAllowed: true,
                 isMeasurementMasterFeatureOn: true,
-                numberOfMeasurementsAllowed: 10
+                numberOfMeasurementsAllowed: 10,
+                isCustomersModuleFeatureOn: true,
+                numberOfCustomersAllowed: UNLIMITED,
+                displayITSNumberField: true
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

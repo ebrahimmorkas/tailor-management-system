@@ -1,0 +1,26 @@
+import Card from '../../../../components/common/Card/Card';
+import BillNumberSettingsCard from '../components/BillNumberSettingsCard';
+
+/**
+ * Company Settings: the vendor's own configuration. Only the Bill Number
+ * section exists so far - the remaining sections (company details, contacts,
+ * policies, ...) will be added here as their own cards.
+ */
+const CompanySettingsPage = () => (
+  <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-4">
+    <div>
+      <h1 className="text-xl font-semibold text-gray-900">Company Settings</h1>
+      <p className="text-sm text-gray-500">How your store works.</p>
+    </div>
+
+    <Card
+      title="Bill Number"
+      subtitle="How bill numbers are formed for your customers."
+      variant="outlined"
+    >
+      <BillNumberSettingsCard />
+    </Card>
+  </div>
+);
+
+export default CompanySettingsPage;

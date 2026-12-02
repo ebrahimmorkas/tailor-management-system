@@ -71,6 +71,13 @@ const websiteMasterSchema = new mongoose.Schema({
         default: false
     },
 
+    // Customers
+    // Off here = the Customers module is unavailable to every vendor: no read, no write.
+    isCustomersModuleFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+
     ...auditFields
 }, {
     timestamps: true

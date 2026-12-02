@@ -11,6 +11,8 @@ import authRoutes from './routes/authRoutes.js';
 import moduleMasterRoutes from './routes/moduleMasterRoutes.js';
 import companyMasterRoutes from './routes/companyMasterRoutes.js';
 import measurementMasterRoutes from './routes/measurementMasterRoutes.js';
+import customerRoutes from './routes/customerRoutes.js';
+import companySettingsRoutes from './routes/companySettingsRoutes.js';
 
 const app = express();
 
@@ -66,6 +68,8 @@ app.use('/api/auth', authRoutes);
 app.use('/api/modules', moduleMasterRoutes);
 app.use('/api/company-master', companyMasterRoutes);
 app.use('/api/measurement-master', measurementMasterRoutes);
+app.use('/api/customers', customerRoutes);
+app.use('/api/company-settings', companySettingsRoutes);
 
 // Must stay after every route.
 app.use(notFound);

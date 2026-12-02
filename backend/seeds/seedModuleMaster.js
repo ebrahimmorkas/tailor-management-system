@@ -11,7 +11,7 @@ import { runSeed } from './seedUtils.js';
 // Safe to re-run: matched by code and updated in place.
 const modules = [
     { moduleName: 'Dashboard', shortModuleName: 'Dashboard', code: 'DASHBOARD', precedence: 1, isSystemModule: true, description: 'Admin dashboard overview.' },
-    { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: true, description: 'Customer management.' },
+    { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: false, searchKeywords: ['customer', 'customers', 'client', 'bill', 'phone', 'its'], description: 'Customer management.' },
     { moduleName: 'Add User', shortModuleName: 'Add User', code: 'ADD_USER', precedence: 2.1, isSystemModule: false, description: 'Admin-created customer accounts.' },
     { moduleName: 'Measurement Master', shortModuleName: 'Measurements', code: 'MEASUREMENT_MASTER', precedence: 3, isSystemModule: false, searchKeywords: ['measurement', 'measurements', 'size', 'body'], description: 'Names of the measurements the vendor takes (Chest, Waist, ...).' },
     { moduleName: 'Orders', shortModuleName: 'Orders', code: 'ORDERS', precedence: 4, isSystemModule: true, description: 'Tailoring order management.' },

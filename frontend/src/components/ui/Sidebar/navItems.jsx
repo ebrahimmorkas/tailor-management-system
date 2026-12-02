@@ -15,7 +15,7 @@ import {
 // Add an entry here whenever a new module is built.
 export const DEFAULT_NAV_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: DashboardIcon, moduleCode: 'DASHBOARD' },
-  { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS' },
+  { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS', featureFlag: 'isCustomersModuleFeatureOn' },
   { key: 'addUser', label: 'Add User', icon: AddUserIcon, moduleCode: 'ADD_USER', featureFlag: 'isAdminAddingUserFeatureAllowed' },
   { key: 'measurementMaster', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER', featureFlag: 'isMeasurementMasterFeatureOn' },
   { key: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },

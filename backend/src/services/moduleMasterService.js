@@ -69,7 +69,8 @@ const isAssignmentActive = (assignment, now = new Date()) => {
 // every one of those flags on.
 const MODULE_FEATURE_FLAG = {
     ADD_USER: 'isAdminAddingUserFeatureAllowed',
-    MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn'
+    MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
+    CUSTOMERS: 'isCustomersModuleFeatureOn'
 };
 
 const getModuleFeatureFlags = (moduleCode) => [].concat(MODULE_FEATURE_FLAG[moduleCode] || []);

@@ -33,7 +33,10 @@ const WEBSITE_MASTER = {
     isAdminAddingUserFeatureAllowed: true,
 
     // Measurement Master
-    isMeasurementMasterFeatureOn: true
+    isMeasurementMasterFeatureOn: true,
+
+    // Customers
+    isCustomersModuleFeatureOn: true
 };
 
 runSeed('seedWebsiteMaster', async () => {

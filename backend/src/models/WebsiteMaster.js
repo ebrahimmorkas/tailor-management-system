@@ -99,6 +99,22 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Embroidery Master
+    // Off here = the Embroidery Master module is unavailable to every vendor:
+    // no read, no write.
+    isEmbroideryMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
+    // Makkhi Master
+    // Off here = the Makkhi Master module is unavailable to every vendor: no
+    // read, no write.
+    isMakkhiMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     ...auditFields
 }, {
     timestamps: true

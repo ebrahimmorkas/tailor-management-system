@@ -57,7 +57,13 @@ runSeed('seedVendor', async () => {
                 isSubTypesOfClothesFeatureOn: true,
                 numberOfSubTypesOfClothesAllowed: UNLIMITED,
                 isRoleMasterFeatureOn: true,
-                numberOfRolesAllowed: 5
+                numberOfRolesAllowed: 5,
+                isEmbroideryMasterFeatureOn: true,
+                imageSizeAllowedInEmbroidery: 2,
+                numberOfEmbroideryAllowed: 10,
+                isMakkhiMasterFeatureOn: true,
+                imageSizeAllowedInMakkhi: 2,
+                numberOfMakkhiAllowed: 10
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

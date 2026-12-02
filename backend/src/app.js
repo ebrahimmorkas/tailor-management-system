@@ -15,6 +15,8 @@ import customerRoutes from './routes/customerRoutes.js';
 import companySettingsRoutes from './routes/companySettingsRoutes.js';
 import typesOfClothesRoutes from './routes/typesOfClothesRoutes.js';
 import roleMasterRoutes from './routes/roleMasterRoutes.js';
+import embroideryMasterRoutes from './routes/embroideryMasterRoutes.js';
+import makkhiMasterRoutes from './routes/makkhiMasterRoutes.js';
 
 const app = express();
 
@@ -74,6 +76,8 @@ app.use('/api/customers', customerRoutes);
 app.use('/api/company-settings', companySettingsRoutes);
 app.use('/api/types-of-clothes', typesOfClothesRoutes);
 app.use('/api/role-master', roleMasterRoutes);
+app.use('/api/embroidery-master', embroideryMasterRoutes);
+app.use('/api/makkhi-master', makkhiMasterRoutes);
 
 // Must stay after every route.
 app.use(notFound);

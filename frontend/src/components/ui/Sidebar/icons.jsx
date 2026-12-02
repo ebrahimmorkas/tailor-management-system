@@ -228,3 +228,23 @@ export const RoleIcon = (props) => (
     <path d="M9 11.25l2.25 2.25L15 9.75" />
   </svg>
 );
+
+// Needle and thread.
+export const EmbroideryIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M19.5 4.5L6 18" />
+    <path d="M17.25 3.75a1.06 1.06 0 011.5 0l1.5 1.5a1.06 1.06 0 010 1.5" />
+    <path d="M6 18c-1.5 1.5-3.75 1.5-3.75 0S5.25 13.5 9 15s4.5 4.5 7.5 3.75" />
+  </svg>
+);
+
+// A small motif (four petals around a centre).
+export const MakkhiIcon = (props) => (
+  <svg {...base} {...props}>
+    <circle cx="12" cy="12" r="1.5" />
+    <path d="M12 10.5c-1.5-2.25-1.5-4.5 0-6.75 1.5 2.25 1.5 4.5 0 6.75z" />
+    <path d="M12 13.5c1.5 2.25 1.5 4.5 0 6.75-1.5-2.25-1.5-4.5 0-6.75z" />
+    <path d="M10.5 12c-2.25 1.5-4.5 1.5-6.75 0 2.25-1.5 4.5-1.5 6.75 0z" />
+    <path d="M13.5 12c2.25-1.5 4.5-1.5 6.75 0-2.25 1.5-4.5 1.5-6.75 0z" />
+  </svg>
+);

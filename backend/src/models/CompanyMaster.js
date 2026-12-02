@@ -5,6 +5,8 @@ import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
 import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
 import { DEFAULT_ROLES_ALLOWED } from './Role.js';
+import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB } from './EmbroideryMaster.js';
+import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB } from './MakkhiMaster.js';
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -197,6 +199,50 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Role Master
+
+    // Embroidery Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its embroidery - no create / update / move / status / delete.
+    isEmbroideryMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Largest embroidery image this vendor may upload, in MB (used by the
+    // image service).
+    imageSizeAllowedInEmbroidery: {
+        type: Number,
+        default: DEFAULT_EMBROIDERY_IMAGE_SIZE_MB,
+        min: 0
+    },
+    // Most embroidery records (active + inactive) this vendor may have. null = no limit.
+    numberOfEmbroideryAllowed: {
+        type: Number,
+        default: DEFAULT_EMBROIDERY_ALLOWED,
+        min: 0
+    },
+    // End of Embroidery Master
+
+    // Makkhi Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its makkhi - no create / update / move / status / delete.
+    isMakkhiMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Largest makkhi image this vendor may upload, in MB (used by the image
+    // service).
+    imageSizeAllowedInMakkhi: {
+        type: Number,
+        default: DEFAULT_MAKKHI_IMAGE_SIZE_MB,
+        min: 0
+    },
+    // Most makkhi records (active + inactive) this vendor may have. null = no limit.
+    numberOfMakkhiAllowed: {
+        type: Number,
+        default: DEFAULT_MAKKHI_ALLOWED,
+        min: 0
+    },
+    // End of Makkhi Master
 
     ...auditFields
 }, {

@@ -43,7 +43,13 @@ const WEBSITE_MASTER = {
     isSubTypesOfClothesFeatureOn: true,
 
     // Role Master
-    isRoleMasterFeatureOn: true
+    isRoleMasterFeatureOn: true,
+
+    // Embroidery Master
+    isEmbroideryMasterFeatureOn: true,
+
+    // Makkhi Master
+    isMakkhiMasterFeatureOn: true
 };
 
 runSeed('seedWebsiteMaster', async () => {

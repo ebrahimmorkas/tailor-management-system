@@ -76,7 +76,9 @@ const MODULE_FEATURE_FLAG = {
     MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
     CUSTOMERS: 'isCustomersModuleFeatureOn',
     TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn',
-    ROLE_MASTER: 'isRoleMasterFeatureOn'
+    ROLE_MASTER: 'isRoleMasterFeatureOn',
+    EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
+    MAKKHI_MASTER: 'isMakkhiMasterFeatureOn'
 };
 
 const getModuleFeatureFlags = (moduleCode) => {

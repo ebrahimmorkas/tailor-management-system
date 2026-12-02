@@ -9,6 +9,8 @@ import CustomersPage from './features/customers/pages/CustomersPage';
 import CompanySettingsPage from './features/companySettings/pages/CompanySettingsPage';
 import TypesOfClothesPage from './features/typesOfClothes/pages/TypesOfClothesPage';
 import RoleMasterPage from './features/roleMaster/pages/RoleMasterPage';
+import EmbroideryMasterPage from './features/embroideryMaster/pages/EmbroideryMasterPage';
+import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
@@ -57,6 +59,10 @@ function AdminApp() {
         return <MeasurementMasterPage />;
       case 'typesOfClothes':
         return <TypesOfClothesPage />;
+      case 'embroideryMaster':
+        return <EmbroideryMasterPage />;
+      case 'makkhiMaster':
+        return <MakkhiMasterPage />;
       case 'roleMaster':
         return <RoleMasterPage />;
       case 'companySettings':

@@ -11,10 +11,12 @@ import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
+import MoveButtons from '../../../../components/common/MoveButtons';
 import { useToast } from '../../../../components/common/Toast';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const SORT_OPTIONS = [
+  { value: 'precedence', label: 'Your order' },
   { value: 'newest', label: 'Newest first' },
   { value: 'oldest', label: 'Oldest first' },
   { value: 'nameAsc', label: 'Name (A–Z)' },
@@ -30,7 +32,7 @@ const STATUS_OPTIONS = [
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 
-const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'newest', fromDate: null, toDate: null };
+const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
 const SEARCH_DEBOUNCE_MS = 300;
 
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
@@ -120,22 +122,24 @@ const MeasurementMasterPage = () => {
   const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination } = data;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
+  // Arrows only when the vendor sees the true order: every row, in precedence order.
+  const canReorder = canWrite && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async (name) => {
+  const handleSave = async ({ name, precedence }) => {
     try {
       if (formState.measurement) {
-        await measurementApi.updateMeasurement(formState.measurement._id, name);
+        await measurementApi.updateMeasurement(formState.measurement._id, { name, precedence });
         toast.success('Measurement updated.');
       } else {
-        await measurementApi.createMeasurement(name);
+        await measurementApi.createMeasurement({ name, precedence });
         toast.success('Measurement added.');
       }
       setFormState({ open: false, measurement: null });
       reload();
       return { success: true };
     } catch (err) {
-      const fieldMessage = err.errors?.find((e) => e.field === 'name')?.message;
-      return { success: false, message: fieldMessage || err.message };
+      const fieldErrors = Object.fromEntries((err.errors || []).map((e) => [e.field, e.message]));
+      return { success: false, message: err.message, fieldErrors };
     }
   };
 
@@ -143,7 +147,7 @@ const MeasurementMasterPage = () => {
     setBusyId(row._id);
     try {
       await action(row._id);
-      toast.success(successMessage);
+      if (successMessage) toast.success(successMessage);
       reload();
     } catch (err) {
       toast.error(err.message || 'Something went wrong.');
@@ -159,6 +163,7 @@ const MeasurementMasterPage = () => {
   };
 
   const columns = [
+    { key: 'precedence', label: '#', width: '56px', render: (row) => <span className="text-gray-500">{row.precedence}</span> },
     { key: 'name', label: 'Name', render: (row) => <span className="font-medium text-gray-900 break-words">{row.name}</span> },
     {
       key: 'status',
@@ -173,6 +178,22 @@ const MeasurementMasterPage = () => {
     { key: 'createdAt', label: 'Created', width: '140px', render: (row) => formatZonedDate(row.createdAt) },
     { key: 'updatedAt', label: 'Updated', width: '140px', render: (row) => formatZonedDate(row.updatedAt) },
   ];
+  if (canReorder) {
+    columns.push({
+      key: 'order',
+      label: 'Order',
+      width: '90px',
+      render: (row) => (
+        <MoveButtons
+          itemLabel={row.name}
+          isFirst={row.precedence === 1}
+          isLast={row.precedence === pagination?.total}
+          disabled={busyId === row._id}
+          onMove={(direction) => runRowAction(row, (rowId) => measurementApi.moveMeasurement(rowId, direction))}
+        />
+      ),
+    });
+  }
 
   const actions = canWrite
     ? [
@@ -236,7 +257,7 @@ const MeasurementMasterPage = () => {
             />
           </div>
           <Dropdown label="Status" options={STATUS_OPTIONS} value={filters.status} onChange={(v) => updateFilter('status', v || 'all')} />
-          <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'newest')} />
+          <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'precedence')} />
           <DatePicker
             label="Created from"
             value={filters.fromDate || undefined}
@@ -255,6 +276,9 @@ const MeasurementMasterPage = () => {
             </Button>
           </div>
         </div>
+        {canWrite && !canReorder && (
+          <p className="text-xs text-gray-500">To move measurements up or down, sort by “Your order” and clear the filters.</p>
+        )}
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white">
@@ -308,6 +332,7 @@ const MeasurementMasterPage = () => {
         <MeasurementFormModal
           isOpen
           measurement={formState.measurement}
+          total={usage?.used ?? 0}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, measurement: null })}
         />
@@ -326,7 +351,7 @@ const MeasurementMasterPage = () => {
         )}
       >
         <p className="text-sm text-gray-700">
-          Delete <span className="font-semibold">“{pendingDelete?.name}”</span>? This frees one slot of your measurement limit.
+          Delete <span className="font-semibold">“{pendingDelete?.name}”</span>? This frees one slot of your measurement limit, and the measurements below it move up one place.
         </p>
       </Modal>
     </div>

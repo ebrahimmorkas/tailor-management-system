@@ -2,6 +2,8 @@ import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
 import { DEFAULT_MEASUREMENTS_ALLOWED } from './MeasurementMaster.js';
 import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
+import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
+import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -151,6 +153,34 @@ const companyMasterSchema = new mongoose.Schema({
         default: false
     },
     // End of Customers
+
+    // Types of Clothes
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its types and sub types - no add / update / move /
+    // status / delete.
+    isTypesOfClothesFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Most types (active + inactive) this vendor may have. null = no limit.
+    numberOfTypesOfClothesAllowed: {
+        type: Number,
+        default: DEFAULT_TYPES_OF_CLOTHES_ALLOWED,
+        min: 0
+    },
+    // Off here = this vendor can only READ sub types (types unaffected).
+    isSubTypesOfClothesFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Most sub types (active + inactive) PER TYPE - 5 = up to 5 under Kurta
+    // and another 5 under Izar. null = no limit.
+    numberOfSubTypesOfClothesAllowed: {
+        type: Number,
+        default: DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED,
+        min: 0
+    },
+    // End of Types of Clothes
 
     ...auditFields
 }, {

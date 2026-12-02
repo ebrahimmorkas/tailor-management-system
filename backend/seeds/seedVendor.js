@@ -51,7 +51,11 @@ runSeed('seedVendor', async () => {
                 numberOfMeasurementsAllowed: 10,
                 isCustomersModuleFeatureOn: true,
                 numberOfCustomersAllowed: UNLIMITED,
-                displayITSNumberField: true
+                displayITSNumberField: true,
+                isTypesOfClothesFeatureOn: true,
+                numberOfTypesOfClothesAllowed: UNLIMITED,
+                isSubTypesOfClothesFeatureOn: true,
+                numberOfSubTypesOfClothesAllowed: UNLIMITED
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

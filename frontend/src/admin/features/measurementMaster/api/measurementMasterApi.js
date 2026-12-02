@@ -15,11 +15,21 @@ export const getMeasurements = (params, signal) => {
   return apiRequest(`${BASE}/get-measurements?${query.toString()}`, { signal });
 };
 
-export const createMeasurement = (name) =>
-  apiRequest(`${BASE}/create-measurement`, { method: 'POST', body: { name } });
+// Only send precedence when one was typed (missing = server decides:
+// create -> last, update -> keep its place).
+const withPrecedence = (body, precedence) => (precedence === '' || precedence === undefined || precedence === null
+  ? body
+  : { ...body, precedence: Number(precedence) });
 
-export const updateMeasurement = (id, name) =>
-  apiRequest(`${BASE}/update-measurement/${encodeURIComponent(id)}`, { method: 'PUT', body: { name } });
+export const createMeasurement = ({ name, precedence }) =>
+  apiRequest(`${BASE}/create-measurement`, { method: 'POST', body: withPrecedence({ name }, precedence) });
+
+export const updateMeasurement = (id, { name, precedence }) =>
+  apiRequest(`${BASE}/update-measurement/${encodeURIComponent(id)}`, { method: 'PUT', body: withPrecedence({ name }, precedence) });
+
+/** One step in the vendor's order. @param {'up'|'down'} direction */
+export const moveMeasurement = (id, direction) =>
+  apiRequest(`${BASE}/move-measurement/${encodeURIComponent(id)}`, { method: 'PATCH', body: { direction } });
 
 export const activateMeasurement = (id) =>
   apiRequest(`${BASE}/activate-measurement/${encodeURIComponent(id)}`, { method: 'PATCH' });

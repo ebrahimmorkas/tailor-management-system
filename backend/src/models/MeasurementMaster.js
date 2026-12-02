@@ -33,6 +33,15 @@ const measurementMasterSchema = new mongoose.Schema({
         type: String,
         maxlength: MEASUREMENT_NAME_MAX_LENGTH
     },
+    // Vendor-chosen display order among this vendor's live measurements,
+    // 1..n with no gaps (services/common/precedenceService.js). Records saved
+    // before this field existed are numbered by
+    // migrations/backfillPrecedence.js.
+    precedence: {
+        type: Number,
+        required: true,
+        min: 1
+    },
 
     ...auditFields
 }, {
@@ -44,6 +53,8 @@ measurementMasterSchema.index(
     { vendorId: 1, nameKey: 1 },
     { unique: true, partialFilterExpression: { nameKey: { $type: 'string' } } }
 );
+// Listing in the vendor's order, and the precedence shifts.
+measurementMasterSchema.index({ vendorId: 1, status: 1, precedence: 1 });
 // Listing: newest/oldest first, recently updated - always scoped by vendor + status.
 measurementMasterSchema.index({ vendorId: 1, status: 1, createdAt: -1 });
 measurementMasterSchema.index({ vendorId: 1, status: 1, updatedAt: -1 });

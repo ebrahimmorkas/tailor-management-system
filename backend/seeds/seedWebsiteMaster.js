@@ -36,7 +36,11 @@ const WEBSITE_MASTER = {
     isMeasurementMasterFeatureOn: true,
 
     // Customers
-    isCustomersModuleFeatureOn: true
+    isCustomersModuleFeatureOn: true,
+
+    // Types of Clothes
+    isTypesOfClothesFeatureOn: true,
+    isSubTypesOfClothesFeatureOn: true
 };
 
 runSeed('seedWebsiteMaster', async () => {

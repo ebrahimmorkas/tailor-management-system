@@ -3,6 +3,7 @@ import {
   CustomersIcon,
   AddUserIcon,
   MeasurementsIcon,
+  ClothesIcon,
   OrdersIcon,
   CompanySettingsIcon,
 } from './icons';
@@ -18,6 +19,7 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS', featureFlag: 'isCustomersModuleFeatureOn' },
   { key: 'addUser', label: 'Add User', icon: AddUserIcon, moduleCode: 'ADD_USER', featureFlag: 'isAdminAddingUserFeatureAllowed' },
   { key: 'measurementMaster', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER', featureFlag: 'isMeasurementMasterFeatureOn' },
+  { key: 'typesOfClothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES', featureFlag: 'isTypesOfClothesFeatureOn' },
   { key: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
   { key: 'companySettings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];

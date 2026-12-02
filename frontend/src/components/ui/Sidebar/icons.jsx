@@ -213,3 +213,11 @@ export const MeasurementsIcon = (props) => (
     <path d="M17 12v1.5M19 12v1.5" />
   </svg>
 );
+
+// A shirt - the Types of Clothes module.
+export const ClothesIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M9 3.75L4.5 6 2.25 10.5l3 1.5 1.5-1.5v9.75h10.5V10.5l1.5 1.5 3-1.5L19.5 6 15 3.75" />
+    <path d="M9 3.75a3 3 0 006 0" />
+  </svg>
+);

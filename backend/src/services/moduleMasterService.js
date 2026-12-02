@@ -70,7 +70,8 @@ const isAssignmentActive = (assignment, now = new Date()) => {
 const MODULE_FEATURE_FLAG = {
     ADD_USER: 'isAdminAddingUserFeatureAllowed',
     MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
-    CUSTOMERS: 'isCustomersModuleFeatureOn'
+    CUSTOMERS: 'isCustomersModuleFeatureOn',
+    TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn'
 };
 
 const getModuleFeatureFlags = (moduleCode) => [].concat(MODULE_FEATURE_FLAG[moduleCode] || []);

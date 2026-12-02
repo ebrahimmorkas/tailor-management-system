@@ -1,0 +1,136 @@
+import Joi from 'joi';
+import { sanitizeText } from './measurementMasterValidations.js';
+import { precedenceField } from './common/precedenceValidations.js';
+import { CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH } from '../../models/ClothType.js';
+import { CLOTH_SUB_TYPE_NAME_MIN_LENGTH, CLOTH_SUB_TYPE_NAME_MAX_LENGTH } from '../../models/ClothSubType.js';
+
+export const CLOTH_SORT_OPTIONS = ['precedence', 'newest', 'oldest', 'nameAsc', 'nameDesc', 'recentlyUpdated'];
+export const CLOTH_STATUS_FILTERS = ['all', 'A', 'I'];
+export const CLOTH_PAGE_SIZE_DEFAULT = 10;
+export const CLOTH_PAGE_SIZE_MAX = 100;
+
+// Hard cap on what is even looked at, before sanitizing.
+const RAW_INPUT_MAX_LENGTH = 500;
+
+// Any characters, but never markup or invisible characters (sanitizeText),
+// stored as cleaned.
+const sanitizedName = (label, min, max) => Joi.string()
+    .max(RAW_INPUT_MAX_LENGTH)
+    .custom((value, helpers) => {
+        const clean = sanitizeText(value);
+        if (clean.length < min) return helpers.error('clothName.empty');
+        if (clean.length > max) return helpers.error('clothName.max');
+        return clean;
+    })
+    .required()
+    .label(label)
+    .messages({
+        'string.base': '{{#label}} must be text.',
+        'string.empty': '{{#label}} is required.',
+        'string.max': `{{#label}} must be at most ${max} characters long.`,
+        'any.required': '{{#label}} is required.',
+        'clothName.empty': '{{#label}} must contain at least one visible character.',
+        'clothName.max': `{{#label}} must be at most ${max} characters long.`
+    });
+
+// Ids travel encoded (common.encodeId - base64url). The controller decodes
+// them; this only rejects anything that cannot possibly be one.
+const encodedId = (label) => Joi.string()
+    .trim()
+    .pattern(/^[A-Za-z0-9_-]{16,128}$/)
+    .label(label)
+    .messages({
+        'string.base': '{{#label}} is invalid.',
+        'string.empty': '{{#label}} is required.',
+        'string.pattern.base': '{{#label}} is invalid.',
+        'any.required': '{{#label}} is required.'
+    });
+
+const typeName = () => sanitizedName('Type name', CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH);
+const subTypeName = () => sanitizedName('Sub type name', CLOTH_SUB_TYPE_NAME_MIN_LENGTH, CLOTH_SUB_TYPE_NAME_MAX_LENGTH);
+
+// page / limit / search / status / sortBy / created-date range - same as
+// Measurement Master, default order = the vendor's precedence.
+const listQueryFields = (searchMax) => ({
+    page: Joi.number().integer().min(1).max(100000).default(1).label('Page')
+        .messages({ 'number.base': '{{#label}} must be a number.' }),
+    limit: Joi.number().integer().min(1).max(CLOTH_PAGE_SIZE_MAX).default(CLOTH_PAGE_SIZE_DEFAULT).label('Page size')
+        .messages({ 'number.base': '{{#label}} must be a number.' }),
+    // Case-insensitive "contains" search on the name. Empty = no search.
+    search: Joi.string()
+        .max(RAW_INPUT_MAX_LENGTH)
+        .allow('')
+        .custom((value, helpers) => {
+            const clean = sanitizeText(value);
+            if (clean.length > searchMax) return helpers.error('string.max', { limit: searchMax });
+            return clean;
+        })
+        .default('')
+        .label('Search')
+        .messages({ 'string.max': `{{#label}} must be at most ${searchMax} characters long.` }),
+    status: Joi.string().valid(...CLOTH_STATUS_FILTERS).default('all').label('Status')
+        .messages({ 'any.only': '{{#label}} must be one of: all, A (active), I (inactive).' }),
+    sortBy: Joi.string().valid(...CLOTH_SORT_OPTIONS).default('precedence').label('Sort')
+        .messages({ 'any.only': `{{#label}} must be one of: ${CLOTH_SORT_OPTIONS.join(', ')}.` }),
+    fromDate: Joi.date().iso().min('2000-01-01').label('From date')
+        .messages({ 'date.format': '{{#label}} must be a valid ISO date.', 'date.base': '{{#label}} must be a valid date.' }),
+    toDate: Joi.date().iso()
+        .when('fromDate', { is: Joi.exist(), then: Joi.date().min(Joi.ref('fromDate')) })
+        .label('To date')
+        .messages({
+            'date.format': '{{#label}} must be a valid ISO date.',
+            'date.base': '{{#label}} must be a valid date.',
+            'date.min': '{{#label}} cannot be before From date.'
+        })
+});
+
+// ----- Types --------------------------------------------------------------
+
+// POST /create-type  { name, precedence? }  (no precedence / past the end = last)
+export const createClothTypeSchema = Joi.object({
+    name: typeName(),
+    precedence: precedenceField('Precedence')
+});
+
+// PUT /update-type/:id  { name, precedence? }  (no precedence = keep its place)
+export const updateClothTypeSchema = Joi.object({
+    name: typeName(),
+    precedence: precedenceField('Precedence')
+});
+
+// /:id routes (types and sub types)
+export const clothIdParamSchema = Joi.object({
+    id: encodedId('Id').required()
+});
+
+// GET /get-types
+export const listClothTypesQuerySchema = Joi.object(listQueryFields(CLOTH_TYPE_NAME_MAX_LENGTH));
+
+// ----- Sub types ----------------------------------------------------------
+
+// POST /create-sub-type  { typeId, name, precedence? }
+export const createClothSubTypeSchema = Joi.object({
+    typeId: encodedId('Type').required(),
+    name: subTypeName(),
+    precedence: precedenceField('Precedence')
+});
+
+// PUT /update-sub-type/:id  { name, precedence?, typeId? }
+// A different typeId moves the sub type to that type (placed last there;
+// precedence is then ignored).
+export const updateClothSubTypeSchema = Joi.object({
+    typeId: encodedId('Type'),
+    name: subTypeName(),
+    precedence: precedenceField('Precedence')
+});
+
+// GET /get-sub-types?typeId=...
+export const listClothSubTypesQuerySchema = Joi.object({
+    typeId: encodedId('Type').required(),
+    ...listQueryFields(CLOTH_SUB_TYPE_NAME_MAX_LENGTH)
+});
+
+// GET /get-sub-type-usage?typeId=...
+export const clothSubTypeUsageQuerySchema = Joi.object({
+    typeId: encodedId('Type').required()
+});

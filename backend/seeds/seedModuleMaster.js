@@ -14,6 +14,7 @@ const modules = [
     { moduleName: 'Customers', shortModuleName: 'Customers', code: 'CUSTOMERS', precedence: 2, isSystemModule: false, searchKeywords: ['customer', 'customers', 'client', 'bill', 'phone', 'its'], description: 'Customer management.' },
     { moduleName: 'Add User', shortModuleName: 'Add User', code: 'ADD_USER', precedence: 2.1, isSystemModule: false, description: 'Admin-created customer accounts.' },
     { moduleName: 'Measurement Master', shortModuleName: 'Measurements', code: 'MEASUREMENT_MASTER', precedence: 3, isSystemModule: false, searchKeywords: ['measurement', 'measurements', 'size', 'body'], description: 'Names of the measurements the vendor takes (Chest, Waist, ...).' },
+    { moduleName: 'Types of Clothes', shortModuleName: 'Types of Clothes', code: 'TYPES_OF_CLOTHES', precedence: 3.1, isSystemModule: false, searchKeywords: ['cloth', 'clothes', 'type', 'types', 'sub type', 'garment', 'kurta'], description: 'The types of clothes the vendor stitches (Kurta, Izar, ...) and their sub types.' },
     { moduleName: 'Orders', shortModuleName: 'Orders', code: 'ORDERS', precedence: 4, isSystemModule: true, description: 'Tailoring order management.' },
     { moduleName: 'Company Settings', shortModuleName: 'Company Settings', code: 'COMPANY_SETTINGS', precedence: 99, isSystemModule: true, description: "Vendor's own store configuration." }
 ];

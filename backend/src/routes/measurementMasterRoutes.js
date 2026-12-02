@@ -5,6 +5,7 @@ import authorize from '../middlewares/authorize.js';
 import checkModuleAssigned from '../middlewares/checkModuleAssigned.js';
 import checkFeatureAccess from '../middlewares/checkFeatureAccess.js';
 import validate from '../middlewares/validate.js';
+import { moveBodySchema } from '../middlewares/validations/common/precedenceValidations.js';
 import {
     createMeasurementSchema,
     updateMeasurementSchema,
@@ -30,6 +31,7 @@ router.get('/get-measurement/:id', ...read, idParam, measurementMasterController
 
 router.post('/create-measurement', ...write, validate(createMeasurementSchema, 'body'), measurementMasterController.createMeasurement);
 router.put('/update-measurement/:id', ...write, idParam, validate(updateMeasurementSchema, 'body'), measurementMasterController.updateMeasurement);
+router.patch('/move-measurement/:id', ...write, idParam, validate(moveBodySchema, 'body'), measurementMasterController.moveMeasurement);
 router.patch('/activate-measurement/:id', ...write, idParam, measurementMasterController.activateMeasurement);
 router.patch('/deactivate-measurement/:id', ...write, idParam, measurementMasterController.deactivateMeasurement);
 router.delete('/delete-measurement/:id', ...write, idParam, measurementMasterController.deleteMeasurement);

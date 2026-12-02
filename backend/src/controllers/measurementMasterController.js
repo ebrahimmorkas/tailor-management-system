@@ -8,6 +8,7 @@ const FEATURE_FLAG = 'isMeasurementMasterFeatureOn';
 const formatMeasurement = (measurement) => ({
     _id: common.encodeId(measurement._id),
     name: measurement.name,
+    precedence: measurement.precedence,
     status: measurement.status,
     createdAt: measurement.createdAt,
     updatedAt: measurement.updatedAt
@@ -65,7 +66,7 @@ const getMeasurementById = async (req, res) => {
 
 const createMeasurement = async (req, res) => {
     try {
-        const result = await measurementMasterService.createMeasurement(req.vendorId, req.companyMasterData, req.body.name, req.user._id);
+        const result = await measurementMasterService.createMeasurement(req.vendorId, req.companyMasterData, req.body, req.user._id);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -81,13 +82,29 @@ const updateMeasurement = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid measurement id.');
         }
-        const result = await measurementMasterService.updateMeasurement(req.vendorId, id, req.body.name, req.user._id);
+        const result = await measurementMasterService.updateMeasurement(req.vendorId, id, req.body, req.user._id);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
         return common.sendSuccess(res, result.statusCode, result.message, formatMeasurement(result.meta.measurement));
     } catch (error) {
         logger.logException('measurementMasterController: updateMeasurement - Exception while updating measurement', { error });
+    }
+};
+
+const moveMeasurement = async (req, res) => {
+    try {
+        const id = common.tryDecodeId(req.params.id);
+        if (!id) {
+            return common.sendError(res, 400, 'Invalid measurement id.');
+        }
+        const result = await measurementMasterService.moveMeasurement(req.vendorId, id, req.body.direction, req.user._id);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('measurementMasterController: moveMeasurement - Exception while moving measurement', { error });
     }
 };
 
@@ -130,6 +147,7 @@ export default {
     getMeasurementById,
     createMeasurement,
     updateMeasurement,
+    moveMeasurement,
     activateMeasurement: changeStatus('A'),
     deactivateMeasurement: changeStatus('I'),
     deleteMeasurement

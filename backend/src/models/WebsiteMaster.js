@@ -78,6 +78,19 @@ const websiteMasterSchema = new mongoose.Schema({
         default: false
     },
 
+    // Types of Clothes
+    // Off here = the Types of Clothes module (types AND sub types) is
+    // unavailable to every vendor: no read, no write.
+    isTypesOfClothesFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Off here = sub types are unavailable to every vendor (types still work).
+    isSubTypesOfClothesFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     ...auditFields
 }, {
     timestamps: true

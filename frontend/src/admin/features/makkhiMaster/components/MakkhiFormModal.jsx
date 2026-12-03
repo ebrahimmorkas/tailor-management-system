@@ -4,6 +4,7 @@ import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
+import ImageListInput from '../../../../components/common/ImageListInput';
 
 // Same limits as backend/src/models/MakkhiMaster.js - the backend validates again.
 export const MAKKHI_NAME_MAX_LENGTH = 100;
@@ -13,6 +14,15 @@ const CODE_PATTERN = /^[A-Z0-9_-]+$/;
 
 const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
 
+const NO_IMAGE_RULES = { maxImages: 0, maxSizeMB: null, allowedFormats: [] };
+
+// The saved images as form items.
+const toImageItems = (images) => (images || []).map((image) => ({ key: image._id, id: image._id, url: image.url }));
+
+// Same images, same order, nothing new.
+const sameImages = (items, saved) => items.length === (saved || []).length
+  && items.every((item, i) => !item.file && item.id === saved[i]._id);
+
 /**
  * Create / edit a makkhi: name, code, optional description and position
  * (precedence). The backend sanitizes and validates again; this only catches
@@ -20,17 +30,22 @@ const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
  *
  * @param {Object|null} props.makkhi - the one being edited, or null to create
  * @param {number} props.total - records in the list now (for the position hint)
- * @param {(values: { name, code, description, precedence }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
+ * @param {(values: { name, code, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {Function} props.onClose
  */
-const MakkhiFormModal = ({ makkhi, total, onSubmit, onClose }) => {
+const MakkhiFormModal = ({ makkhi, total, imageRules, onSubmit, onClose }) => {
   const isEdit = !!makkhi;
   const [name, setName] = useState(makkhi?.name || '');
   const [code, setCode] = useState(makkhi?.code || '');
   const [description, setDescription] = useState(makkhi?.description || '');
   const [precedence, setPrecedence] = useState(makkhi ? String(makkhi.precedence ?? '') : '');
+  const [images, setImages] = useState(() => toImageItems(makkhi?.images));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  // Upload progress 0..1 while saving with new images, otherwise null.
+  const [progress, setProgress] = useState(null);
+  const rules = imageRules || NO_IMAGE_RULES;
 
   const clearError = (field) => {
     if (errors[field] || errors.form) setErrors((prev) => ({ ...prev, [field]: '', form: '' }));
@@ -64,25 +79,37 @@ const MakkhiFormModal = ({ makkhi, total, onSubmit, onClose }) => {
 
     const unchangedPosition = isEdit && Number(precedence) === makkhi.precedence;
     if (isEdit && unchangedPosition && values.name === makkhi.name && values.code === makkhi.code
-      && values.description === (makkhi.description || '')) {
+      && values.description === (makkhi.description || '') && sameImages(images, makkhi.images)) {
       onClose();
       return;
     }
 
     setSaving(true);
+    const hasNewImages = images.some((item) => item.file);
+    setProgress(hasNewImages ? 0 : null);
     // Edit: only send a changed position (missing = keep its place).
-    const result = await onSubmit({ ...values, precedence: unchangedPosition ? '' : precedence });
+    const result = await onSubmit(
+      { ...values, precedence: unchangedPosition ? '' : precedence, images },
+      hasNewImages ? setProgress : undefined
+    );
     setSaving(false);
+    setProgress(null);
     if (!result.success) {
-      const fieldErrors = result.fieldErrors || {};
-      const hasFieldError = ['name', 'code', 'description', 'precedence'].some((field) => fieldErrors[field]);
-      // A duplicate name / code comes back as a 409 message - show it on the field.
+      const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
+      if (imageOrderError) fieldErrors.images = imageOrderError;
+      const hasFieldError = ['name', 'code', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
+      // A duplicate name / code comes back as a 409 message - show it on the
+      // field; an image problem (size, format, count) on the images.
       const message = result.message || 'Could not save the makkhi.';
+      const isCode = !hasFieldError && /code/i.test(message);
+      const isName = !hasFieldError && /named/i.test(message);
+      const isImage = !hasFieldError && !isCode && !isName && /image|file/i.test(message);
       setErrors({
         ...fieldErrors,
-        ...(!hasFieldError && /code/i.test(message) ? { code: message } : {}),
-        ...(!hasFieldError && /named/i.test(message) ? { name: message } : {}),
-        form: hasFieldError || /code|named/i.test(message) ? '' : message,
+        ...(isCode ? { code: message } : {}),
+        ...(isName ? { name: message } : {}),
+        ...(isImage ? { images: message } : {}),
+        form: hasFieldError || isCode || isName || isImage ? '' : message,
       });
     }
   };
@@ -92,11 +119,16 @@ const MakkhiFormModal = ({ makkhi, total, onSubmit, onClose }) => {
       isOpen
       onClose={saving ? undefined : onClose}
       title={isEdit ? 'Edit makkhi' : 'Add makkhi'}
-      size="md"
+      size="lg"
       footer={(
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" form="makkhi-form" loading={saving} loadingText="Saving…">
+          <Button
+            type="submit"
+            form="makkhi-form"
+            loading={saving}
+            loadingText={progress !== null && progress < 1 ? `Uploading ${Math.round(progress * 100)}%…` : 'Saving…'}
+          >
             {isEdit ? 'Save' : 'Add'}
           </Button>
         </div>
@@ -151,6 +183,19 @@ const MakkhiFormModal = ({ makkhi, total, onSubmit, onClose }) => {
           />
           {errors.description && <p className="mt-1 text-sm text-red-600">{errors.description}</p>}
         </div>
+        <ImageListInput
+          label="Images (optional)"
+          value={images}
+          maxImages={rules.maxImages}
+          maxSizeMB={rules.maxSizeMB}
+          allowedFormats={rules.allowedFormats}
+          disabled={saving}
+          error={errors.images}
+          onChange={(items) => {
+            setImages(items);
+            clearError('images');
+          }}
+        />
         <PrecedenceInput
           id="makkhi-precedence"
           value={precedence}

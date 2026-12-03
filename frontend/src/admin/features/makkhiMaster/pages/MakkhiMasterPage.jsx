@@ -12,6 +12,7 @@ import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
+import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
 import { useToast } from '../../../../components/common/Toast';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
@@ -55,12 +56,14 @@ const MakkhiMasterPage = () => {
   const [pageSize, setPageSize] = useState(10);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [data, setData] = useState({ makkhis: [], pagination: null, usage: null, canWrite: false });
+  const [data, setData] = useState({ makkhis: [], pagination: null, usage: null, canWrite: false, imageRules: null });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const [formState, setFormState] = useState({ open: false, makkhi: null });
   const [pendingDelete, setPendingDelete] = useState(null);
+  // The row whose images are shown full size.
+  const [preview, setPreview] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   // Debounced search -> filters (and back to page 1).
@@ -127,13 +130,13 @@ const MakkhiMasterPage = () => {
   // Arrows only when the vendor sees the true order: every row, in precedence order.
   const canReorder = canWrite && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async (values) => {
+  const handleSave = async (values, onProgress) => {
     try {
       if (formState.makkhi) {
-        await makkhiApi.updateMakkhi(formState.makkhi._id, values);
+        await makkhiApi.updateMakkhi(formState.makkhi._id, values, onProgress);
         toast.success('Makkhi updated.');
       } else {
-        await makkhiApi.createMakkhi(values);
+        await makkhiApi.createMakkhi(values, onProgress);
         toast.success('Makkhi added.');
       }
       setFormState({ open: false, makkhi: null });
@@ -166,6 +169,27 @@ const MakkhiMasterPage = () => {
 
   const columns = [
     { key: 'precedence', label: '#', width: '56px', render: (row) => <span className="text-gray-500">{row.precedence}</span> },
+    {
+      key: 'image',
+      label: 'Image',
+      width: '76px',
+      render: (row) => (row.images?.length ? (
+        <button
+          type="button"
+          onClick={() => setPreview(row)}
+          className="relative block h-12 w-12 overflow-hidden rounded-md border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          aria-label={`View images of ${row.name}`}
+          title="View images"
+        >
+          <img src={row.images[0].url} alt="" className="h-full w-full object-cover" loading="lazy" />
+          {row.images.length > 1 && (
+            <span className="absolute bottom-0 right-0 rounded-tl bg-gray-900/70 px-1 text-[10px] text-white">+{row.images.length - 1}</span>
+          )}
+        </button>
+      ) : (
+        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-dashed border-gray-200 text-center text-[10px] leading-tight text-gray-400">No image</span>
+      )),
+    },
     {
       key: 'name',
       label: 'Name',
@@ -345,9 +369,14 @@ const MakkhiMasterPage = () => {
           key={formState.makkhi?._id || 'new'}
           makkhi={formState.makkhi}
           total={usage?.used ?? 0}
+          imageRules={data.imageRules}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, makkhi: null })}
         />
+      )}
+
+      {preview && (
+        <ImageGalleryModal images={preview.images} title={preview.name} onClose={() => setPreview(null)} />
       )}
 
       <Modal
@@ -363,7 +392,7 @@ const MakkhiMasterPage = () => {
         )}
       >
         <p className="text-sm text-gray-700">
-          Delete <span className="font-semibold">“{pendingDelete?.name}”</span> ({pendingDelete?.code})? This frees one slot of your makkhi limit, its name and code can be used again, and the records below it move up one place.
+          Delete <span className="font-semibold">“{pendingDelete?.name}”</span> ({pendingDelete?.code})? This frees one slot of your makkhi limit, its name and code can be used again, its images are removed, and the records below it move up one place.
         </p>
       </Modal>
     </div>

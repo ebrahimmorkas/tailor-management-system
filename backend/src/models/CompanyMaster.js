@@ -5,8 +5,9 @@ import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
 import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
 import { DEFAULT_ROLES_ALLOWED } from './Role.js';
-import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB } from './EmbroideryMaster.js';
-import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB } from './MakkhiMaster.js';
+import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from './EmbroideryMaster.js';
+import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
+import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
 import {
     VALID_STORAGE_AREAS,
     VALID_STORAGE_PROVIDERS,
@@ -251,6 +252,15 @@ const companyMasterSchema = new mongoose.Schema({
         default: DEFAULT_EMBROIDERY_IMAGE_SIZE_MB,
         min: 0
     },
+    // Most images one embroidery record may have (0 = no images). Never above
+    // RECORD_IMAGES_HARD_MAX.
+    numberOfImagesAllowedInEmbroidery: {
+        type: Number,
+        default: DEFAULT_EMBROIDERY_IMAGES_ALLOWED,
+        min: 0,
+        max: RECORD_IMAGES_HARD_MAX,
+        validate: { validator: Number.isInteger, message: 'numberOfImagesAllowedInEmbroidery must be a whole number.' }
+    },
     // Most embroidery records (active + inactive) this vendor may have. null = no limit.
     numberOfEmbroideryAllowed: {
         type: Number,
@@ -272,6 +282,15 @@ const companyMasterSchema = new mongoose.Schema({
         type: Number,
         default: DEFAULT_MAKKHI_IMAGE_SIZE_MB,
         min: 0
+    },
+    // Most images one makkhi record may have (0 = no images). Never above
+    // RECORD_IMAGES_HARD_MAX.
+    numberOfImagesAllowedInMakkhi: {
+        type: Number,
+        default: DEFAULT_MAKKHI_IMAGES_ALLOWED,
+        min: 0,
+        max: RECORD_IMAGES_HARD_MAX,
+        validate: { validator: Number.isInteger, message: 'numberOfImagesAllowedInMakkhi must be a whole number.' }
     },
     // Most makkhi records (active + inactive) this vendor may have. null = no limit.
     numberOfMakkhiAllowed: {

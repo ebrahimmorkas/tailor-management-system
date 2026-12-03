@@ -6,9 +6,10 @@ import multer from 'multer';
 import common from '../utils/common.js';
 import logger from '../utils/logger.js';
 import { AREA_CONFIG, ORIGINAL_NAME_MAX_LENGTH } from '../constants/storageConstants.js';
-import { getExtension, getAllowedFormats, getMaxSizeMB, getAreaTitle } from '../utils/uploadRules.js';
+import { getExtension, getAllowedFormats, getMaxSizeMB, getMaxCount, getAreaTitle } from '../utils/uploadRules.js';
 
-// Reads ONE uploaded file (multipart/form-data) onto req.file, for a module's
+// Reads ONE uploaded file (multipart/form-data) onto req.file - or, with
+// maxCount, up to that many onto req.files (always an array) - for a module's
 // route. Put it AFTER the route's authenticate / authorize / write-permission
 // middlewares, so nobody without write access can even send a file:
 //
@@ -19,6 +20,12 @@ import { getExtension, getAllowedFormats, getMaxSizeMB, getAreaTitle } from '../
 //
 // Then call mediaUploadService.uploadMedia(...) with req.file. No file sent
 // is not an error here - the module decides whether its file is required.
+//
+// Several files in one field:
+//   storageUpload({ area: 'image', fieldName: 'images', maxSizeField: 'imageSizeAllowedInEmbroidery',
+//       maxCount: { field: 'numberOfImagesAllowedInEmbroidery', fallback: 5, hardMax: 20 } })
+// The count is this vendor's CompanyMaster[maxCount.field] (fallback when the
+// field is missing), never above hardMax; each file is size-checked on its own.
 //
 // The limits are enforced WHILE the file arrives, so an oversized or
 // disallowed file is stopped before it fills memory or disk:
@@ -78,7 +85,7 @@ const removeTempFile = (filePath) => {
 
 const FIELD_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,49}$/;
 
-const storageUpload = ({ area, fieldName, maxSizeField }) => {
+const storageUpload = ({ area, fieldName, maxSizeField, maxCount = null }) => {
     try {
         // Checked once, when the route is defined - a wrong call is a bug
         // that must stop the server from starting, not fail on every request.
@@ -90,22 +97,33 @@ const storageUpload = ({ area, fieldName, maxSizeField }) => {
         if (!maxSizeField || typeof maxSizeField !== 'string') {
             throw new Error('storageUpload: maxSizeField (the CompanyMaster field holding the size limit in MB) is required');
         }
-        return createUploadMiddleware({ area, areaConfig, fieldName, maxSizeField });
+        if (maxCount !== null) {
+            if (!maxCount || typeof maxCount.field !== 'string' || !maxCount.field
+                || !Number.isInteger(maxCount.fallback) || maxCount.fallback < 0
+                || !Number.isInteger(maxCount.hardMax) || maxCount.hardMax < 1) {
+                throw new Error('storageUpload: maxCount must be { field, fallback (>= 0), hardMax (>= 1) }');
+            }
+            // Several videos would each sit in a temp file - not supported.
+            if (areaConfig.holdIn === 'disk') {
+                throw new Error(`storageUpload: maxCount is not supported for the "${area}" area`);
+            }
+        }
+        return createUploadMiddleware({ area, areaConfig, fieldName, maxSizeField, maxCount });
     } catch (err) {
         throw err;
     }
 };
 
-const createUploadMiddleware = ({ area, areaConfig, fieldName, maxSizeField }) => {
+const createUploadMiddleware = ({ area, areaConfig, fieldName, maxSizeField, maxCount }) => {
     try {
         const useDisk = areaConfig.holdIn === 'disk';
-        return buildHandler({ area, areaConfig, fieldName, maxSizeField, useDisk });
+        return buildHandler({ area, areaConfig, fieldName, maxSizeField, maxCount, useDisk });
     } catch (err) {
         throw err;
     }
 };
 
-const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, useDisk }) => {
+const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, useDisk }) => {
     return (req, res, next) => {
         try {
             const maxSizeMB = getMaxSizeMB(req.companyMasterData, maxSizeField);
@@ -120,6 +138,12 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, useDisk }) =>
                 return common.sendError(res, 503, `${getAreaTitle(area)} uploads are not available right now. Please try again later.`);
             }
 
+            // Several files: this vendor's per-record count. One file otherwise.
+            const isMulti = maxCount !== null;
+            const fileCount = isMulti
+                ? getMaxCount(req.companyMasterData, maxCount.field, maxCount.fallback, maxCount.hardMax)
+                : 1;
+
             if (useDisk) {
                 // Runs after the response, however the request ended.
                 res.once('close', () => removeTempFile(req.file?.path));
@@ -129,7 +153,8 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, useDisk }) =>
                 storage: useDisk ? diskStorage : memoryStorage,
                 limits: {
                     ...FIELD_LIMITS,
-                    files: 1,
+                    files: fileCount,
+                    parts: FIELD_LIMITS.fields + fileCount,
                     // Integer bytes: busboy only fires its limit on an exact match.
                     fileSize: Math.floor(maxSizeMB * BYTES_PER_MB)
                 },
@@ -150,9 +175,10 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, useDisk }) =>
                         cb(err);
                     }
                 }
-            }).single(fieldName);
+            });
+            const receive = isMulti ? upload.array(fieldName, fileCount) : upload.single(fieldName);
 
-            upload(req, res, (err) => {
+            receive(req, res, (err) => {
                 try {
                     if (!err) return next();
 
@@ -161,7 +187,10 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, useDisk }) =>
                             return common.sendError(res, 413, `File is too large. The maximum allowed size is ${maxSizeMB} MB.`);
                         }
                         if (err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_COUNT') {
-                            return common.sendError(res, 400, `Send exactly one file, in the "${fieldName}" field.`);
+                            if (!isMulti) return common.sendError(res, 400, `Send exactly one file, in the "${fieldName}" field.`);
+                            // An unexpected field name is the client's bug; too many is the user's.
+                            if (err.field && err.field !== fieldName) return common.sendError(res, 400, `Send the files in the "${fieldName}" field.`);
+                            return common.sendError(res, 400, `You can upload at most ${fileCount} ${areaConfig.label}(s) here.`);
                         }
                         return common.sendError(res, 400, 'The upload request is invalid.');
                     }

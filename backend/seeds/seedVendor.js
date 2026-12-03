@@ -60,9 +60,11 @@ runSeed('seedVendor', async () => {
                 numberOfRolesAllowed: 5,
                 isEmbroideryMasterFeatureOn: true,
                 imageSizeAllowedInEmbroidery: 2,
+                numberOfImagesAllowedInEmbroidery: 5,
                 numberOfEmbroideryAllowed: 10,
                 isMakkhiMasterFeatureOn: true,
                 imageSizeAllowedInMakkhi: 2,
+                numberOfImagesAllowedInMakkhi: 5,
                 numberOfMakkhiAllowed: 10
             }
         },

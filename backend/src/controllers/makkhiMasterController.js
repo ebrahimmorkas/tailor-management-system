@@ -1,4 +1,5 @@
 import makkhiMasterService from '../services/makkhiMasterService.js';
+import recordImagesService from '../services/common/recordImagesService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
@@ -13,6 +14,8 @@ const formatMakkhi = (makkhi) => {
             code: makkhi.code,
             description: makkhi.description ?? null,
             precedence: makkhi.precedence,
+            // In the vendor's order - the first is the main image.
+            images: recordImagesService.formatImages(makkhi.images),
             status: makkhi.status,
             createdAt: makkhi.createdAt,
             updatedAt: makkhi.updatedAt
@@ -44,7 +47,9 @@ const getMakkhis = async (req, res) => {
             makkhis: makkhis.map(formatMakkhi),
             pagination,
             usage,
-            canWrite: canWrite(req)
+            canWrite: canWrite(req),
+            // { maxImages, maxSizeMB, allowedFormats } - so the form can check before uploading.
+            imageRules: makkhiMasterService.getImageRules(req.companyMasterData, req.websiteMasterData)
         });
     } catch (error) {
         logger.logException('makkhiMasterController: getMakkhis - Exception while fetching makkhi', { error });
@@ -81,7 +86,15 @@ const getMakkhiById = async (req, res) => {
 
 const createMakkhi = async (req, res) => {
     try {
-        const result = await makkhiMasterService.createMakkhi(req.vendorId, req.companyMasterData, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await makkhiMasterService.createMakkhi(req.vendorId, req.companyMasterData, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -97,7 +110,16 @@ const updateMakkhi = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid makkhi id.');
         }
-        const result = await makkhiMasterService.updateMakkhi(req.vendorId, id, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await makkhiMasterService.updateMakkhi(req.vendorId, id, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            companyMasterData: req.companyMasterData,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

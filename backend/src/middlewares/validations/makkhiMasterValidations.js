@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { precedenceField } from './common/precedenceValidations.js';
+import { imageOrderField } from './common/recordImageValidations.js';
 import {
     MAKKHI_NAME_MIN_LENGTH,
     MAKKHI_NAME_MAX_LENGTH,
@@ -91,23 +92,26 @@ const encodedId = Joi.string()
         'any.required': '{{#label}} is required.'
     });
 
-// POST /create-makkhi  { name, code, description?, precedence? }
-// (no precedence / past the end = last)
+// POST /create-makkhi  multipart: { name, code, description?, precedence?, imageOrder? }
+// + files in "images" (no precedence / past the end = last)
 export const createMakkhiSchema = Joi.object({
     name,
     code,
     description,
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    imageOrder: imageOrderField
 });
 
-// PUT /update-makkhi/:id  { name, code, description?, precedence? }
-// The whole record is sent (a missing description = cleared); no precedence =
-// keep its place.
+// PUT /update-makkhi/:id  multipart: { name, code, description?, precedence?, imageOrder? }
+// + new files in "images". The whole record is sent (a missing description =
+// cleared); no precedence = keep its place; no imageOrder = keep the images
+// and add the new ones after them.
 export const updateMakkhiSchema = Joi.object({
     name,
     code,
     description,
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    imageOrder: imageOrderField
 });
 
 // /:id routes

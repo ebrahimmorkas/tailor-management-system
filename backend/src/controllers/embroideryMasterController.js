@@ -1,4 +1,5 @@
 import embroideryMasterService from '../services/embroideryMasterService.js';
+import recordImagesService from '../services/common/recordImagesService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
@@ -13,6 +14,8 @@ const formatEmbroidery = (embroidery) => {
             code: embroidery.code,
             description: embroidery.description ?? null,
             precedence: embroidery.precedence,
+            // In the vendor's order - the first is the main image.
+            images: recordImagesService.formatImages(embroidery.images),
             status: embroidery.status,
             createdAt: embroidery.createdAt,
             updatedAt: embroidery.updatedAt
@@ -44,7 +47,9 @@ const getEmbroideries = async (req, res) => {
             embroideries: embroideries.map(formatEmbroidery),
             pagination,
             usage,
-            canWrite: canWrite(req)
+            canWrite: canWrite(req),
+            // { maxImages, maxSizeMB, allowedFormats } - so the form can check before uploading.
+            imageRules: embroideryMasterService.getImageRules(req.companyMasterData, req.websiteMasterData)
         });
     } catch (error) {
         logger.logException('embroideryMasterController: getEmbroideries - Exception while fetching embroidery', { error });
@@ -81,7 +86,15 @@ const getEmbroideryById = async (req, res) => {
 
 const createEmbroidery = async (req, res) => {
     try {
-        const result = await embroideryMasterService.createEmbroidery(req.vendorId, req.companyMasterData, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await embroideryMasterService.createEmbroidery(req.vendorId, req.companyMasterData, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -97,7 +110,16 @@ const updateEmbroidery = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid embroidery id.');
         }
-        const result = await embroideryMasterService.updateEmbroidery(req.vendorId, id, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await embroideryMasterService.updateEmbroidery(req.vendorId, id, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            companyMasterData: req.companyMasterData,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

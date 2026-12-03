@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import { recordImagesField } from './common/recordImages.js';
 
 export const MAKKHI_NAME_MIN_LENGTH = 1;
 export const MAKKHI_NAME_MAX_LENGTH = 100;
@@ -13,9 +14,12 @@ export const MAKKHI_DESCRIPTION_MAX_LENGTH = 250;
 export const DEFAULT_MAKKHI_ALLOWED = 10;
 // CompanyMaster.imageSizeAllowedInMakkhi default, in MB.
 export const DEFAULT_MAKKHI_IMAGE_SIZE_MB = 2;
+// CompanyMaster.numberOfImagesAllowedInMakkhi default - images per record.
+export const DEFAULT_MAKKHI_IMAGES_ALLOWED = 5;
 
 // The makkhi designs a vendor offers: name, code, optional description.
-// (The image is added later, with the image service.)
+// Images: an ordered list, the first is the main one (models/common/recordImages.js),
+// at most CompanyMaster.numberOfImagesAllowedInMakkhi per record.
 // Gated by the MAKKHI_MASTER module + isMakkhiMasterFeatureOn (see
 // routes/makkhiMasterRoutes.js). Limited per vendor by
 // CompanyMaster.numberOfMakkhiAllowed (active + inactive count).
@@ -69,6 +73,8 @@ const makkhiMasterSchema = new mongoose.Schema({
         required: true,
         min: 1
     },
+
+    ...recordImagesField,
 
     ...auditFields
 }, {

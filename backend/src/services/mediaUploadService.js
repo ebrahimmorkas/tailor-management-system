@@ -28,6 +28,7 @@ import {
 |                 maxSizeField, companyMasterData, websiteMasterData })
 |   replaceMedia({ ...same, assetId })   new file in, old one marked 'D'
 |   deleteMedia({ area, vendorId, assetId, userId })   marked 'D'
+|   deleteManyMedia({ area, vendorId, assetIds, userId })   all marked 'D'
 |   getMediaById({ area, vendorId, assetId })
 |
 | assetId is the RAW StorageAsset _id (decode ids from the browser first).
@@ -354,6 +355,29 @@ const deleteMedia = async ({ area, vendorId, assetId, userId }) => {
     }
 };
 
+// Marks several assets deleted ('D') in one write - e.g. every image of a
+// record that was deleted. Ids that are invalid, another vendor's or already
+// deleted are skipped. Success meta: { deletedCount }.
+const deleteManyMedia = async ({ area, vendorId, assetIds, userId }) => {
+    try {
+        assertCallArguments({ area, vendorId });
+        const ids = [...new Set((assetIds || []).map(String))].filter((id) => mongoose.isValidObjectId(id));
+        if (ids.length === 0) {
+            return common.returnResult(true, 200, 'Nothing to delete', { deletedCount: 0 });
+        }
+
+        const result = await StorageAsset.updateMany(
+            { _id: { $in: ids }, vendorId, area, status: { $ne: 'D' } },
+            { $set: { status: 'D', deletedBy: userId, deletedAt: new Date(), updatedBy: userId } }
+        );
+
+        logger.logInfo('Files marked deleted', { vendorId, area, count: result.modifiedCount });
+        return common.returnResult(true, 200, `${getAreaTitle(area)}s deleted successfully`, { deletedCount: result.modifiedCount });
+    } catch (err) {
+        throw err;
+    }
+};
+
 // One asset of this vendor that is not deleted. Success meta: { asset }.
 const getMediaById = async ({ area, vendorId, assetId }) => {
     try {
@@ -378,5 +402,6 @@ export default {
     uploadMedia,
     replaceMedia,
     deleteMedia,
+    deleteManyMedia,
     getMediaById
 };

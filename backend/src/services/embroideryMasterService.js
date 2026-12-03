@@ -1,9 +1,20 @@
-import EmbroideryMaster, { DEFAULT_EMBROIDERY_ALLOWED } from '../models/EmbroideryMaster.js';
+import EmbroideryMaster, { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from '../models/EmbroideryMaster.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
+import recordImagesService from './common/recordImagesService.js';
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { name: 1, code: 1, description: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { name: 1, code: 1, description: 1, precedence: 1, images: 1, status: 1, createdAt: 1, updatedAt: 1 };
+
+// Where this module's images go and which CompanyMaster fields limit them
+// (services/common/recordImagesService.js).
+export const IMAGE_CONFIG = Object.freeze({
+    module: 'embroidery',
+    recordLabel: 'embroidery',
+    maxSizeField: 'imageSizeAllowedInEmbroidery',
+    maxCountField: 'numberOfImagesAllowedInEmbroidery',
+    defaultMaxCount: DEFAULT_EMBROIDERY_IMAGES_ALLOWED
+});
 
 const SORTS = {
     precedence: { precedence: 1, _id: 1 },
@@ -105,6 +116,23 @@ const resolveLimit = (companyMasterData) => {
     }
 };
 
+const limitReachedResult = (limit) => {
+    try {
+        return common.returnResult(false, 403, `You can create at most ${limit} embroidery record(s). Delete one or contact support to raise the limit.`);
+    } catch (err) {
+        throw err;
+    }
+};
+
+// { maxImages, maxSizeMB, allowedFormats } of this vendor, for the form.
+const getImageRules = (companyMasterData, websiteMasterData) => {
+    try {
+        return recordImagesService.getImageRules(IMAGE_CONFIG, companyMasterData, websiteMasterData);
+    } catch (err) {
+        throw err;
+    }
+};
+
 // { used, limit, remaining } for the progress bar. limit/remaining null = unlimited.
 const fetchUsage = async (vendorId, companyMasterData) => {
     try {
@@ -187,31 +215,50 @@ const fetchEmbroideryById = async (vendorId, id) => {
 };
 
 /**
- * New embroidery at `precedence` (missing / past the end = last). The limit,
- * the name / code checks and the numbering run under the list lock, so
- * simultaneous creates can neither pass the limit nor share a position.
+ * New embroidery at `precedence` (missing / past the end = last), with the
+ * images sent (files + optional imageOrder). The limit, the name / code
+ * checks and the numbering run under the list lock, so simultaneous creates
+ * can neither pass the limit nor share a position. The files are uploaded
+ * BEFORE the lock (uploads are slow); if the record is then not created, they
+ * are discarded.
  */
-const createEmbroidery = async (vendorId, companyMasterData, { name, code, description, precedence }, userId) => {
+const createEmbroidery = async (vendorId, companyMasterData, { name, code, description, precedence }, userId, { files, imageOrder, websiteMasterData } = {}) => {
     try {
         const limit = resolveLimit(companyMasterData);
         const scope = scopeOf(vendorId);
+        const nameKey = toNameKey(name);
 
-        return await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
+        // Cheap checks first, so no file is uploaded for a create that would
+        // be refused anyway (both are checked again under the lock).
+        const early = await findDuplicate(vendorId, nameKey, code, name, code);
+        if (early) return early;
+        if (limit !== null && await precedenceService.countLive(EmbroideryMaster, scope) >= limit) {
+            return limitReachedResult(limit);
+        }
+
+        const prepared = await recordImagesService.prepareImages({
+            config: IMAGE_CONFIG, vendorId, userId, currentImages: [], imageOrder, files, companyMasterData, websiteMasterData
+        });
+        if (!prepared.isSuccess) return prepared;
+        const { assets, maxImages } = prepared.meta;
+
+        const outcome = await settle(precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
-                const nameKey = toNameKey(name);
+                const finalImages = recordImagesService.finalizeImages({ config: IMAGE_CONFIG, currentImages: [], imageOrder, assets, maxImages });
+                if (!finalImages.isSuccess) return finalImages;
+                const { images } = finalImages.meta;
+
                 const duplicate = await findDuplicate(vendorId, nameKey, code, name, code);
                 if (duplicate) return duplicate;
 
                 const used = await precedenceService.countLive(EmbroideryMaster, scope);
-                if (limit !== null && used >= limit) {
-                    return common.returnResult(false, 403, `You can create at most ${limit} embroidery record(s). Delete one or contact support to raise the limit.`);
-                }
+                if (limit !== null && used >= limit) return limitReachedResult(limit);
 
                 const position = precedenceService.insertPosition(precedence, used);
                 await precedenceService.openGap(EmbroideryMaster, scope, position);
 
                 const now = new Date();
-                const outcome = await settle(EmbroideryMaster.create({
+                const created = await settle(EmbroideryMaster.create({
                     vendorId,
                     name,
                     nameKey,
@@ -219,59 +266,92 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, descr
                     codeKey: code,
                     description,
                     precedence: position,
+                    images,
                     status: 'A',
                     createdBy: userId || null,
                     activeMarkedBy: userId || null,
                     activeMarkedDate: now
                 }));
-                if (outcome.error) {
+                if (created.error) {
                     // Undo the room made for it.
                     await precedenceService.closeGap(EmbroideryMaster, scope, position);
-                    const duplicateResult = duplicateKeyResult(outcome.error, name, code);
+                    const duplicateResult = duplicateKeyResult(created.error, name, code);
                     if (duplicateResult) return duplicateResult;
-                    throw outcome.error;
+                    throw created.error;
                 }
 
-                const { _id, status, createdAt, updatedAt } = outcome.value;
+                const { _id, status, createdAt, updatedAt } = created.value;
                 return common.returnResult(true, 201, 'Embroidery created successfully', {
-                    embroidery: { _id, name, code, description, precedence: position, status, createdAt, updatedAt }
+                    embroidery: { _id, name, code, description, precedence: position, images, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
             }
-        });
+        }));
+
+        // Not created (refused or failed): the uploaded images are not used.
+        if (outcome.error || !outcome.value.isSuccess) {
+            await recordImagesService.discardImages({ vendorId, assetIds: assets.map((asset) => asset._id), userId });
+        }
+        if (outcome.error) throw outcome.error;
+        return outcome.value;
     } catch (err) {
         throw err;
     }
 };
 
 /**
- * Replaces name, code and description and, when `precedence` is given,
- * moves the record there (past the end = last; the rows in between shift).
+ * Replaces name, code, description and images and, when `precedence` is
+ * given, moves the record there (past the end = last; the rows in between
+ * shift). Images: the new files + optional imageOrder (none = keep the
+ * current ones and add the new ones after them). New files are uploaded
+ * BEFORE the lock; on success the images dropped from the record are
+ * discarded, otherwise the new uploads are.
  */
-const updateEmbroidery = async (vendorId, id, { name, code, description, precedence }, userId) => {
+const updateEmbroidery = async (vendorId, id, { name, code, description, precedence }, userId, { files, imageOrder, companyMasterData, websiteMasterData } = {}) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid embroidery id.');
+        const nameKey = toNameKey(name);
 
-        return await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
+        // Checked before any file is uploaded (and again under the lock).
+        const before = await findLiveEmbroidery(vendorId, id, { _id: 1, images: 1 });
+        if (!before) return common.returnResult(false, 404, 'Embroidery not found.');
+        const early = await findDuplicate(vendorId, nameKey, code, name, code, id);
+        if (early) return early;
+
+        const prepared = await recordImagesService.prepareImages({
+            config: IMAGE_CONFIG, vendorId, userId, currentImages: before.images || [], imageOrder, files, companyMasterData, websiteMasterData
+        });
+        if (!prepared.isSuccess) return prepared;
+        const { assets, maxImages } = prepared.meta;
+        let removedAssetIds = [];
+
+        const outcome = await settle(precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
-                const current = await findLiveEmbroidery(vendorId, id, { _id: 1, precedence: 1 });
+                const current = await findLiveEmbroidery(vendorId, id, { _id: 1, precedence: 1, images: 1 });
                 if (!current) return common.returnResult(false, 404, 'Embroidery not found.');
 
-                const nameKey = toNameKey(name);
+                // Against the images as they are now (another save may have
+                // changed them while the files were uploading).
+                const finalImages = recordImagesService.finalizeImages({
+                    config: IMAGE_CONFIG, currentImages: current.images || [], imageOrder, assets, maxImages
+                });
+                if (!finalImages.isSuccess) return finalImages;
+
                 const duplicate = await findDuplicate(vendorId, nameKey, code, name, code, id);
                 if (duplicate) return duplicate;
 
-                const outcome = await settle(EmbroideryMaster.updateOne(
+                const updated = await settle(EmbroideryMaster.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, code, codeKey: code, description, updatedBy: userId || null } },
+                    { $set: { name, nameKey, code, codeKey: code, description, images: finalImages.meta.images, updatedBy: userId || null } },
                     { runValidators: true }
                 ));
-                if (outcome.error) {
-                    const duplicateResult = duplicateKeyResult(outcome.error, name, code);
+                if (updated.error) {
+                    const duplicateResult = duplicateKeyResult(updated.error, name, code);
                     if (duplicateResult) return duplicateResult;
-                    throw outcome.error;
+                    throw updated.error;
                 }
+                removedAssetIds = finalImages.meta.removedAssetIds;
 
                 if (precedence !== undefined) {
                     await precedenceService.moveTo(EmbroideryMaster, scopeOf(vendorId), current, precedence, userId);
@@ -282,7 +362,16 @@ const updateEmbroidery = async (vendorId, id, { name, code, description, precede
             } catch (err) {
                 throw err;
             }
+        }));
+
+        const saved = !outcome.error && outcome.value.isSuccess;
+        await recordImagesService.discardImages({
+            vendorId,
+            assetIds: saved ? removedAssetIds : assets.map((asset) => asset._id),
+            userId
         });
+        if (outcome.error) throw outcome.error;
+        return outcome.value;
     } catch (err) {
         throw err;
     }
@@ -330,32 +419,41 @@ const changeEmbroideryStatus = async (vendorId, id, status, userId) => {
 };
 
 // Soft delete. nameKey / codeKey are removed so the unique indexes free the
-// name and code, and the records below it move up one.
+// name and code, and the records below it move up one. Its images are
+// marked deleted too.
 const deleteEmbroidery = async (vendorId, id, userId) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid embroidery id.');
 
-        return await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
+        let deletedImages = [];
+        const result = await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
                 const deleted = await EmbroideryMaster.findOneAndUpdate(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
                     { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() }, $unset: { nameKey: 1, codeKey: 1 } },
-                    { projection: { _id: 1, precedence: 1 }, lean: true }
+                    { projection: { _id: 1, precedence: 1, images: 1 }, lean: true }
                 );
                 if (!deleted) return common.returnResult(false, 404, 'Embroidery not found.');
 
+                deletedImages = deleted.images || [];
                 await precedenceService.closeGap(EmbroideryMaster, scopeOf(vendorId), deleted.precedence);
                 return common.returnResult(true, 200, 'Embroidery deleted successfully');
             } catch (err) {
                 throw err;
             }
         });
+
+        if (result.isSuccess) {
+            await recordImagesService.discardImages({ vendorId, assetIds: deletedImages.map((image) => image.assetId), userId });
+        }
+        return result;
     } catch (err) {
         throw err;
     }
 };
 
 export default {
+    getImageRules,
     fetchUsage,
     fetchEmbroideries,
     fetchEmbroideryById,

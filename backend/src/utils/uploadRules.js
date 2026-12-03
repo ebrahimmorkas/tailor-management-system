@@ -37,6 +37,20 @@ export const getMaxSizeMB = (companyMasterData, maxSizeField) => {
     }
 };
 
+// The most files of one kind a vendor may attach to one record:
+// CompanyMaster[maxCountField] when it is a whole number >= 0, otherwise
+// fallback (a CompanyMaster written before the field existed). Never above
+// hardMax.
+export const getMaxCount = (companyMasterData, maxCountField, fallback, hardMax) => {
+    try {
+        const value = companyMasterData?.[maxCountField];
+        const count = Number.isInteger(value) && value >= 0 ? value : fallback;
+        return Math.min(count, hardMax);
+    } catch (err) {
+        throw err;
+    }
+};
+
 // 'image' -> 'Image', for messages.
 export const getAreaTitle = (area) => {
     try {

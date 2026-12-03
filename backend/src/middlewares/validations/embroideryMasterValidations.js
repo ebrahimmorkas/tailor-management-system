@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { precedenceField } from './common/precedenceValidations.js';
+import { imageOrderField } from './common/recordImageValidations.js';
 import {
     EMBROIDERY_NAME_MIN_LENGTH,
     EMBROIDERY_NAME_MAX_LENGTH,
@@ -91,23 +92,26 @@ const encodedId = Joi.string()
         'any.required': '{{#label}} is required.'
     });
 
-// POST /create-embroidery  { name, code, description?, precedence? }
-// (no precedence / past the end = last)
+// POST /create-embroidery  multipart: { name, code, description?, precedence?, imageOrder? }
+// + files in "images" (no precedence / past the end = last)
 export const createEmbroiderySchema = Joi.object({
     name,
     code,
     description,
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    imageOrder: imageOrderField
 });
 
-// PUT /update-embroidery/:id  { name, code, description?, precedence? }
-// The whole record is sent (a missing description = cleared); no precedence =
-// keep its place.
+// PUT /update-embroidery/:id  multipart: { name, code, description?, precedence?, imageOrder? }
+// + new files in "images". The whole record is sent (a missing description =
+// cleared); no precedence = keep its place; no imageOrder = keep the images
+// and add the new ones after them.
 export const updateEmbroiderySchema = Joi.object({
     name,
     code,
     description,
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    imageOrder: imageOrderField
 });
 
 // /:id routes

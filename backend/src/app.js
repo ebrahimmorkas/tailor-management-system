@@ -3,10 +3,12 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import mongoose from 'mongoose';
 import logger from './utils/logger.js';
+import common from './utils/common.js';
 import { requestContext } from './middlewares/requestContext.js';
 import vendorDetection from './middlewares/vendorDetection.js';
 import ensureVendorDataCached from './middlewares/ensureVendorDataCached.js';
 import { notFound, errorHandler } from './middlewares/errorHandler.js';
+import getStorageProviderConfig from './config/storageProviderConfig.js';
 import authRoutes from './routes/authRoutes.js';
 import moduleMasterRoutes from './routes/moduleMasterRoutes.js';
 import companyMasterRoutes from './routes/companyMasterRoutes.js';
@@ -61,6 +63,50 @@ app.get('/api/health', (req, res) => {
             database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected'
         }
     });
+});
+
+// Files stored by the 'local' storage provider, served read-only. Above
+// vendorDetection: a file's URL is public, like a Cloudinary / S3 URL. Only
+// files the upload service wrote (random names, checked formats) are here.
+//   - no directory listing, no dotfiles, no redirects
+//   - nosniff: browsers use the stored Content-Type, never guess one (a
+//     file can't be turned into a script or page)
+//   - names are random and never reused, so files are cached for a year
+const localStorage = getStorageProviderConfig().local;
+app.use(localStorage.publicPath, express.static(localStorage.basePath, {
+    index: false,
+    dotfiles: 'deny',
+    redirect: false,
+    // A missing file is answered 404 here, without a vendor lookup.
+    fallthrough: false,
+    immutable: true,
+    maxAge: '365d',
+    setHeaders: (res, filePath) => {
+        try {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            // Nothing served here may run code or load anything else. PDFs
+            // are left out: the browser's own PDF viewer needs to run on them.
+            if (!filePath.toLowerCase().endsWith('.pdf')) {
+                res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'");
+            }
+        } catch (err) {
+            logger.logWarning('Could not set headers on a stored file', { error: err });
+        }
+    }
+}));
+// express.static's own errors carry the server's file path in their message
+// - never send that. Anything that is not a plain "not there / not allowed"
+// goes to errorHandler (logged, 500 with a reference).
+// eslint-disable-next-line no-unused-vars
+app.use(localStorage.publicPath, (err, req, res, next) => {
+    try {
+        if (err.status === 404 || err.status === 403 || err.status === 400) {
+            return common.sendError(res, 404, 'File not found.');
+        }
+        next(err);
+    } catch (handlerErr) {
+        logger.logException('Exception while serving a stored file', { error: handlerErr });
+    }
 });
 
 // Every route below belongs to a vendor: find it from the domain, then load

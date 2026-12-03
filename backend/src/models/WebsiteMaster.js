@@ -1,5 +1,12 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import {
+    STORAGE_AREAS,
+    STORAGE_PROVIDERS,
+    VALID_STORAGE_PROVIDERS,
+    SUPPORTED_FORMATS,
+    DEFAULT_ALLOWED_FORMATS
+} from '../constants/storageConstants.js';
 
 // WebsiteMaster: the PLATFORM-WIDE switchboard - a single document.
 //
@@ -113,6 +120,52 @@ const websiteMasterSchema = new mongoose.Schema({
     isMakkhiMasterFeatureOn: {
         type: Boolean,
         default: true
+    },
+
+    // Storage (images / videos / files) - see services/storageCredentialsService.js
+    // main<Area>Service: the website's default provider, used (with the
+    // platform's own .env account) when a vendor has chosen none, or for
+    // EVERY vendor when enforceMain<Area>Service is on.
+    mainImageService: {
+        type: String,
+        enum: VALID_STORAGE_PROVIDERS,
+        default: STORAGE_PROVIDERS.LOCAL
+    },
+    enforceMainImageService: {
+        type: Boolean,
+        default: false
+    },
+    mainVideoService: {
+        type: String,
+        enum: VALID_STORAGE_PROVIDERS,
+        default: STORAGE_PROVIDERS.LOCAL
+    },
+    enforceMainVideoService: {
+        type: Boolean,
+        default: false
+    },
+    mainFileService: {
+        type: String,
+        enum: VALID_STORAGE_PROVIDERS,
+        default: STORAGE_PROVIDERS.LOCAL
+    },
+    enforceMainFileService: {
+        type: Boolean,
+        default: false
+    },
+    // Extensions (lowercase, no dot) every vendor may upload, per area. Only
+    // formats in SUPPORTED_FORMATS can be listed - each needs a content check.
+    allowedImagesFormat: {
+        type: [{ type: String, enum: Object.keys(SUPPORTED_FORMATS[STORAGE_AREAS.IMAGE]) }],
+        default: () => [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.IMAGE]]
+    },
+    allowedVideosFormat: {
+        type: [{ type: String, enum: Object.keys(SUPPORTED_FORMATS[STORAGE_AREAS.VIDEO]) }],
+        default: () => [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.VIDEO]]
+    },
+    allowedFilesFormat: {
+        type: [{ type: String, enum: Object.keys(SUPPORTED_FORMATS[STORAGE_AREAS.FILE]) }],
+        default: () => [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.FILE]]
     },
 
     ...auditFields

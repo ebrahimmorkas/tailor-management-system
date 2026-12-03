@@ -11,25 +11,33 @@
     "seed:vendor": "node seeds/seedVendor.js",
     "seed:dev": "npm run seed:website-master && npm run seed:modules && npm run seed:vendor -- --domain=localhost --name=\"Demo Tailors\" && npm run migrate:precedence",
     "seed:user": "node seeds/seedUser.js",
-    "migrate:precedence": "node migrations/backfillPrecedence.js"
+    "migrate:precedence": "node migrations/backfillPrecedence.js",
+    "storage:credentials": "node scripts/manageVendorStorageCredentials.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/lib-storage": "^3.1184.0",
+    "@imagekit/nodejs": "^7.15.0",
     "bcryptjs": "^3.0.3",
+    "cloudinary": "^2.11.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
+    "file-type": "^22.3.0",
     "joi": "^18.3.2",
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.1",
+    "multer": "^2.5.0",
     "pino": "^10.4.0",
     "pino-pretty": "^13.2.0",
     "pino-roll": "^4.0.0",
-    "redis": "^6.4.0"
+    "redis": "^6.4.0",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

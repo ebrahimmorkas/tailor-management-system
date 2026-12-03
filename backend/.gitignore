@@ -1,3 +1,7 @@
 node_modules
 .env
 logs
+# Files stored by the 'local' storage provider
+uploads
+# Vendors' storage credentials (scripts/manageVendorStorageCredentials.js) - never commit
+seeds/private

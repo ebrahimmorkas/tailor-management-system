@@ -7,6 +7,43 @@ import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
 import { DEFAULT_ROLES_ALLOWED } from './Role.js';
 import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB } from './EmbroideryMaster.js';
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB } from './MakkhiMaster.js';
+import {
+    VALID_STORAGE_AREAS,
+    VALID_STORAGE_PROVIDERS,
+    CREDENTIAL_PROVIDERS,
+    PROVIDER_CREDENTIAL_FIELDS,
+    ACCOUNT_NOTES_MAX_LENGTH
+} from '../constants/storageConstants.js';
+import { getStoredCredentialFieldName } from '../utils/storageNaming.js';
+
+// One saved provider account: every credential field under its stored name
+// (secrets as encrypted<Field>), plus the owner's reference fields. Built
+// from PROVIDER_CREDENTIAL_FIELDS so a new field needs no change here.
+const buildAccountSchema = (provider) => {
+    try {
+        const { required, optional } = PROVIDER_CREDENTIAL_FIELDS[provider];
+        const definition = {
+            accountEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
+            notes: { type: String, trim: true, maxlength: ACCOUNT_NOTES_MAX_LENGTH }
+        };
+        [...required, ...optional].forEach((field) => {
+            definition[getStoredCredentialFieldName(provider, field)] = { type: String, trim: true, maxlength: 2000 };
+        });
+        return new mongoose.Schema(definition, { _id: false, strict: 'throw' });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// storageCredentials.<area>.<provider> - e.g. storageCredentials.image.cloudinary
+const areaCredentialsSchema = new mongoose.Schema(
+    Object.fromEntries(CREDENTIAL_PROVIDERS.map((provider) => [provider, { type: buildAccountSchema(provider), default: undefined }])),
+    { _id: false, strict: 'throw' }
+);
+const storageCredentialsSchema = new mongoose.Schema(
+    Object.fromEntries(VALID_STORAGE_AREAS.map((area) => [area, { type: areaCredentialsSchema, default: undefined }])),
+    { _id: false, strict: 'throw' }
+);
 
 // CompanyMaster: what ONE vendor has bought - one document per vendor.
 //
@@ -243,6 +280,37 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Makkhi Master
+
+    // Storage (images / videos / files) - see services/storageCredentialsService.js
+    // <area>Service: the provider this vendor chose for that area. null = the
+    // website's main<Area>Service (with the platform's account). Ignored when
+    // WebsiteMaster.enforceMain<Area>Service is on.
+    imageService: {
+        type: String,
+        enum: [...VALID_STORAGE_PROVIDERS, null],
+        default: null
+    },
+    videoService: {
+        type: String,
+        enum: [...VALID_STORAGE_PROVIDERS, null],
+        default: null
+    },
+    fileService: {
+        type: String,
+        enum: [...VALID_STORAGE_PROVIDERS, null],
+        default: null
+    },
+    // The vendor's own provider accounts, per area and provider; secrets
+    // encrypted. select: false - never loaded by a normal query, so it never
+    // reaches the Redis cache, req.companyMasterData or a response. Read only
+    // by storageCredentialsService, written only by
+    // scripts/manageVendorStorageCredentials.js.
+    storageCredentials: {
+        type: storageCredentialsSchema,
+        default: undefined,
+        select: false
+    },
+    // End of Storage
 
     ...auditFields
 }, {

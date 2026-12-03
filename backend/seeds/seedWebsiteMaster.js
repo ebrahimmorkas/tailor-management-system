@@ -1,6 +1,7 @@
 import WebsiteMaster from '../src/models/WebsiteMaster.js';
 import redisKeys from '../src/utils/redisKeys.js';
 import { runSeed } from './seedUtils.js';
+import { STORAGE_AREAS, STORAGE_PROVIDERS, DEFAULT_ALLOWED_FORMATS } from '../src/constants/storageConstants.js';
 
 // WebsiteMaster is the platform-wide switchboard: a feature works for a vendor
 // only when it is on here AND in that vendor's CompanyMaster. Every built
@@ -49,7 +50,19 @@ const WEBSITE_MASTER = {
     isEmbroideryMasterFeatureOn: true,
 
     // Makkhi Master
-    isMakkhiMasterFeatureOn: true
+    isMakkhiMasterFeatureOn: true,
+
+    // Storage: every vendor without a provider of their own uses this
+    // server's disk until a cloud account is set up in .env.
+    mainImageService: STORAGE_PROVIDERS.LOCAL,
+    enforceMainImageService: false,
+    mainVideoService: STORAGE_PROVIDERS.LOCAL,
+    enforceMainVideoService: false,
+    mainFileService: STORAGE_PROVIDERS.LOCAL,
+    enforceMainFileService: false,
+    allowedImagesFormat: [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.IMAGE]],
+    allowedVideosFormat: [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.VIDEO]],
+    allowedFilesFormat: [...DEFAULT_ALLOWED_FORMATS[STORAGE_AREAS.FILE]]
 };
 
 runSeed('seedWebsiteMaster', async () => {

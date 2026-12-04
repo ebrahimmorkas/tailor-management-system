@@ -12,6 +12,7 @@ import {
 } from './User.js';
 import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from './EmbroideryMaster.js';
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
+import { DEFAULT_FLOWS_ALLOWED, DEFAULT_STEPS_ALLOWED_IN_FLOW, FLOW_STEPS_HARD_MAX } from './FlowMaster.js';
 import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
 import {
     VALID_STORAGE_AREAS,
@@ -321,6 +322,29 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Makkhi Master
+
+    // Flow Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its flow - no create / update / move / status / delete.
+    isFlowMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Most flows (active + inactive) this vendor may have. null = no limit.
+    numberOfFlowsAllowed: {
+        type: Number,
+        default: DEFAULT_FLOWS_ALLOWED,
+        min: 0
+    },
+    // Most steps one flow may have. null = up to FLOW_STEPS_HARD_MAX.
+    numberOfStepsAllowedInFlow: {
+        type: Number,
+        default: DEFAULT_STEPS_ALLOWED_IN_FLOW,
+        min: 1,
+        max: FLOW_STEPS_HARD_MAX,
+        validate: { validator: Number.isInteger, message: 'numberOfStepsAllowedInFlow must be a whole number.' }
+    },
+    // End of Flow Master
 
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // <area>Service: the provider this vendor chose for that area. null = the

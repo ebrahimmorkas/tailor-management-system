@@ -52,6 +52,9 @@ const WEBSITE_MASTER = {
     // Makkhi Master
     isMakkhiMasterFeatureOn: true,
 
+    // Flow Master
+    isFlowMasterFeatureOn: true,
+
     // Storage: every vendor without a provider of their own uses this
     // server's disk until a cloud account is set up in .env.
     mainImageService: STORAGE_PROVIDERS.LOCAL,

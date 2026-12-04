@@ -19,6 +19,7 @@ import typesOfClothesRoutes from './routes/typesOfClothesRoutes.js';
 import roleMasterRoutes from './routes/roleMasterRoutes.js';
 import embroideryMasterRoutes from './routes/embroideryMasterRoutes.js';
 import makkhiMasterRoutes from './routes/makkhiMasterRoutes.js';
+import flowMasterRoutes from './routes/flowMasterRoutes.js';
 import usersRoutes from './routes/usersRoutes.js';
 
 const app = express();
@@ -125,6 +126,7 @@ app.use('/api/types-of-clothes', typesOfClothesRoutes);
 app.use('/api/role-master', roleMasterRoutes);
 app.use('/api/embroidery-master', embroideryMasterRoutes);
 app.use('/api/makkhi-master', makkhiMasterRoutes);
+app.use('/api/flow-master', flowMasterRoutes);
 app.use('/api/users', usersRoutes);
 
 // Must stay after every route.

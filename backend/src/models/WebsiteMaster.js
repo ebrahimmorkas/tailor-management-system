@@ -124,6 +124,14 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Flow Master
+    // Off here = the Flow Master module is unavailable to every vendor: no
+    // read, no write.
+    isFlowMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // main<Area>Service: the website's default provider, used (with the
     // platform's own .env account) when a vendor has chosen none, or for

@@ -222,6 +222,16 @@ export const ClothesIcon = (props) => (
   </svg>
 );
 
+// A person with an ID badge - staff users who sign in to the admin panel.
+export const StaffUsersIcon = (props) => (
+  <svg {...base} {...props}>
+    <circle cx="9" cy="7.5" r="3.25" />
+    <path d="M2.75 19.5a6.25 6.25 0 019.5-5.33" />
+    <rect x="14.25" y="12.75" width="7" height="7.5" rx="1.25" />
+    <path d="M16.5 15.75h2.5m-2.5 2h1.5" />
+  </svg>
+);
+
 export const RoleIcon = (props) => (
   <svg {...base} {...props}>
     <path d="M12 2.25l7.5 3v5.25c0 4.556-3.13 8.69-7.5 9.75-4.37-1.06-7.5-5.194-7.5-9.75V5.25l7.5-3z" />

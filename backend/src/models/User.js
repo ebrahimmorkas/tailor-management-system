@@ -1,9 +1,45 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import { MODULE_PERMISSIONS } from './ModuleMaster.js';
 
-// Every person who can sign in to a vendor's site - the vendor's admins and
-// their customers. Usernames, emails and phone numbers are unique PER VENDOR
-// (the same person may hold accounts on two different vendors' sites).
+export const USER_ROLES = ['owner', 'staff'];
+// Not deleted (active or inactive) - see the unique indexes below.
+export const LIVE_USER_STATUSES = ['A', 'I'];
+export const USER_NAME_MIN_LENGTH = 2;
+export const USER_NAME_MAX_LENGTH = 50;
+// Hard caps on one user's access lists - far above any real use, they only
+// stop an oversized document. The vendor's own limits (CompanyMaster) are
+// checked by the Users service.
+export const USER_ROLES_MAX = 50;
+export const USER_EXTRA_MODULES_MAX = 50;
+// CompanyMaster defaults - also used for a CompanyMaster written before these
+// fields existed (field missing).
+export const DEFAULT_USERS_ALLOWED = 5;
+export const DEFAULT_SUB_MODULES_ALLOWED_TO_ASSIGN = 5;
+export const DEFAULT_SUB_MODULES_ALLOWED_AT_ONE_TIME = 5;
+
+const permissionList = {
+    type: [{ type: String, enum: MODULE_PERMISSIONS }],
+    default: []
+};
+
+const maxEntries = (max, label) => ({
+    validator: (list) => list.length <= max,
+    message: `A user can have at most ${max} ${label}.`
+});
+
+// Everyone who signs in to a vendor's admin panel: the vendor's owner and
+// the staff the owner creates (Users module). Emails and phone numbers are
+// unique PER VENDOR (the same person may hold accounts with two vendors).
+// Sign-in is with the email or the phone number.
+//
+// A staff user's access (see services/userAccessService.js):
+//   roles              - Role Master roles, each until its own expiry date
+//   revokedPermissions - permissions those roles give that this user must
+//                        NOT have (no expiry - they last while the role does)
+//   extraModules       - permissions given to this user directly, per module,
+//                        each module until its own expiry date
+// The owner always has full access; these lists stay empty for them.
 const userSchema = new mongoose.Schema({
     vendorId: {
         type: mongoose.Types.ObjectId,
@@ -15,14 +51,8 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: true,
         trim: true,
-        minlength: 2,
-        maxlength: 50
-    },
-    username: {
-        type: String,
-        required: true,
-        trim: true,
-        lowercase: true
+        minlength: USER_NAME_MIN_LENGTH,
+        maxlength: USER_NAME_MAX_LENGTH
     },
     // bcrypt hash. Never returned by default (select: false) - queries that
     // need it (login) ask for it with .select('+password').
@@ -64,24 +94,73 @@ const userSchema = new mongoose.Schema({
         type: String,
         required: true,
         lowercase: true,
-        trim: true
+        trim: true,
+        maxlength: 254
     },
-    // user = customer, owner = the vendor's admin panel user.
+    // owner = the vendor's own account (full access), staff = created in the
+    // Users module (access from roles / extra modules).
     role: {
         type: String,
-        enum: ['user', 'owner'],
-        default: 'user',
+        enum: USER_ROLES,
+        default: 'staff',
         required: true
     },
-    // The vendor's Role Master role (models/Role.js) that decides which
-    // modules / operations this user may use. null = no role.
-    roleId: {
-        type: mongoose.Types.ObjectId,
-        ref: 'Role',
-        default: null
+    roles: {
+        type: [
+            {
+                roleId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'Role',
+                    required: true
+                },
+                // Last instant of the last day (vendor's timezone). null = never expires.
+                expiryDate: {
+                    type: Date,
+                    default: null
+                }
+            }
+        ],
+        default: [],
+        _id: false,
+        validate: maxEntries(USER_ROLES_MAX, 'roles')
     },
-    // When the user last signed in, signed up, or came back with a still
-    // logged-in session (authService.refreshAccessToken, at most once per
+    revokedPermissions: {
+        type: [
+            {
+                moduleId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'ModuleMaster',
+                    required: true
+                },
+                permissions: permissionList
+            }
+        ],
+        default: [],
+        _id: false,
+        validate: maxEntries(USER_EXTRA_MODULES_MAX, 'modules with removed permissions')
+    },
+    extraModules: {
+        type: [
+            {
+                moduleId: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: 'ModuleMaster',
+                    required: true
+                },
+                permissions: permissionList,
+                // Last instant of the last day (vendor's timezone). null = never expires.
+                expiryDate: {
+                    type: Date,
+                    default: null
+                }
+            }
+        ],
+        default: [],
+        _id: false,
+        validate: maxEntries(USER_EXTRA_MODULES_MAX, 'extra modules')
+    },
+    // When the user last signed in, or came back with a still logged-in
+    // session (authService.refreshAccessToken, at most once per
     // LAST_LOGIN_TOUCH_INTERVAL_MS). null = never logged in.
     lastLoginAt: {
         type: Date,
@@ -93,18 +172,26 @@ const userSchema = new mongoose.Schema({
     timestamps: true
 });
 
-userSchema.index({ vendorId: 1, username: 1 }, { unique: true });
-// "Which users have this role" (Role Master). Sparse: users without a role
-// cost no index space.
-userSchema.index({ vendorId: 1, roleId: 1 }, { partialFilterExpression: { roleId: { $type: 'objectId' } } });
-userSchema.index({ vendorId: 1, email: 1 }, { unique: true });
-userSchema.index({ vendorId: 1, phone_no: 1 }, { unique: true });
+// Email / phone / WhatsApp are unique among the vendor's LIVE accounts only:
+// a deleted account's email and phone can be used again. Queries that must
+// use these indexes filter on the same { status: { $in: LIVE_USER_STATUSES } }.
+const liveOnly = { status: { $in: LIVE_USER_STATUSES } };
+userSchema.index({ vendorId: 1, email: 1 }, { unique: true, partialFilterExpression: liveOnly });
+userSchema.index({ vendorId: 1, phone_no: 1 }, { unique: true, partialFilterExpression: liveOnly });
 userSchema.index(
     { vendorId: 1, whatsapp_no: 1 },
     {
         unique: true,
-        partialFilterExpression: { whatsapp_no: { $exists: true, $type: 'string' } }
+        partialFilterExpression: { ...liveOnly, whatsapp_no: { $exists: true, $type: 'string' } }
     }
+);
+// Users list (staff of one vendor, newest first) and the staff-count limit.
+userSchema.index({ vendorId: 1, role: 1, status: 1, createdAt: -1 });
+// "Which users have this role" (Role Master warnings, role delete). Partial:
+// users without roles cost no index space.
+userSchema.index(
+    { vendorId: 1, 'roles.roleId': 1 },
+    { partialFilterExpression: { 'roles.0': { $exists: true } } }
 );
 
 export default mongoose.model('User', userSchema);

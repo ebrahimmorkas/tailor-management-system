@@ -5,6 +5,7 @@ import authenticate from '../middlewares/authenticate.js';
 import authorize from '../middlewares/authorize.js';
 import checkModuleAssigned from '../middlewares/checkModuleAssigned.js';
 import checkFeatureAccess from '../middlewares/checkFeatureAccess.js';
+import checkPermission from '../middlewares/checkPermission.js';
 import validate from '../middlewares/validate.js';
 import { moveBodySchema } from '../middlewares/validations/common/precedenceValidations.js';
 import {
@@ -18,7 +19,9 @@ import {
     clothSubTypeUsageQuerySchema
 } from '../middlewares/validations/typesOfClothesValidations.js';
 
-// Every route: logged-in owner + TYPES_OF_CLOTHES module assigned.
+// Every route: logged-in owner or staff + TYPES_OF_CLOTHES module assigned,
+// and the user's permission for the operation (view to read; the owner has
+// every permission) - one set of permissions covers types and sub types.
 // Types:
 //   read  - WebsiteMaster main switch on (vendor's may be off: read-only)
 //   write - main switch on in WebsiteMaster AND CompanyMaster
@@ -26,11 +29,17 @@ import {
 //   read  - WebsiteMaster main + sub switch on
 //   write - main + sub switch on in both masters (vendor's main switch off =
 //           sub types are read-only too)
-const base = [authenticate, authorize('owner'), checkModuleAssigned('TYPES_OF_CLOTHES')];
-const readTypes = [...base, checkFeatureAccess(TYPES_FLAG, 'read')];
-const writeTypes = [...base, checkFeatureAccess(TYPES_FLAG, 'write')];
+// A position (precedence) in create / update is only taken from a user who
+// may reorder - for anyone else the record goes last / keeps its place.
+const MODULE = 'TYPES_OF_CLOTHES';
+const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
+const can = (permission) => checkPermission(MODULE, permission);
+const readTypes = [...base, checkFeatureAccess(TYPES_FLAG, 'read'), can('view')];
+const writeTypesBase = [...base, checkFeatureAccess(TYPES_FLAG, 'write')];
+const writeTypes = (permission) => [...writeTypesBase, can(permission)];
 const readSubTypes = [...readTypes, checkFeatureAccess(SUB_TYPES_FLAG, 'read')];
-const writeSubTypes = [...writeTypes, checkFeatureAccess(SUB_TYPES_FLAG, 'write')];
+const writeSubTypes = (permission) => [...writeTypesBase, checkFeatureAccess(SUB_TYPES_FLAG, 'write'), can(permission)];
+const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(clothIdParamSchema, 'params');
 const moveBody = validate(moveBodySchema, 'body');
 
@@ -41,24 +50,24 @@ router.get('/get-types', ...readTypes, validate(listClothTypesQuerySchema, 'quer
 router.get('/get-type-usage', ...readTypes, clothTypeController.getTypeUsage);
 router.get('/get-type/:id', ...readTypes, idParam, clothTypeController.getTypeById);
 
-router.post('/create-type', ...writeTypes, validate(createClothTypeSchema, 'body'), clothTypeController.createType);
-router.put('/update-type/:id', ...writeTypes, idParam, validate(updateClothTypeSchema, 'body'), clothTypeController.updateType);
-router.patch('/move-type/:id', ...writeTypes, idParam, moveBody, clothTypeController.moveType);
-router.patch('/activate-type/:id', ...writeTypes, idParam, clothTypeController.activateType);
-router.patch('/deactivate-type/:id', ...writeTypes, idParam, clothTypeController.deactivateType);
+router.post('/create-type', ...writeTypes('create'), positionNeedsReorder, validate(createClothTypeSchema, 'body'), clothTypeController.createType);
+router.put('/update-type/:id', ...writeTypes('edit'), idParam, positionNeedsReorder, validate(updateClothTypeSchema, 'body'), clothTypeController.updateType);
+router.patch('/move-type/:id', ...writeTypes('reorder'), idParam, moveBody, clothTypeController.moveType);
+router.patch('/activate-type/:id', ...writeTypes('changeStatus'), idParam, clothTypeController.activateType);
+router.patch('/deactivate-type/:id', ...writeTypes('changeStatus'), idParam, clothTypeController.deactivateType);
 // Also deletes the type's sub types.
-router.delete('/delete-type/:id', ...writeTypes, idParam, clothTypeController.deleteType);
+router.delete('/delete-type/:id', ...writeTypes('delete'), idParam, clothTypeController.deleteType);
 
 // Sub types
 router.get('/get-sub-types', ...readSubTypes, validate(listClothSubTypesQuerySchema, 'query'), clothSubTypeController.getSubTypes);
 router.get('/get-sub-type-usage', ...readSubTypes, validate(clothSubTypeUsageQuerySchema, 'query'), clothSubTypeController.getSubTypeUsage);
 router.get('/get-sub-type/:id', ...readSubTypes, idParam, clothSubTypeController.getSubTypeById);
 
-router.post('/create-sub-type', ...writeSubTypes, validate(createClothSubTypeSchema, 'body'), clothSubTypeController.createSubType);
-router.put('/update-sub-type/:id', ...writeSubTypes, idParam, validate(updateClothSubTypeSchema, 'body'), clothSubTypeController.updateSubType);
-router.patch('/move-sub-type/:id', ...writeSubTypes, idParam, moveBody, clothSubTypeController.moveSubType);
-router.patch('/activate-sub-type/:id', ...writeSubTypes, idParam, clothSubTypeController.activateSubType);
-router.patch('/deactivate-sub-type/:id', ...writeSubTypes, idParam, clothSubTypeController.deactivateSubType);
-router.delete('/delete-sub-type/:id', ...writeSubTypes, idParam, clothSubTypeController.deleteSubType);
+router.post('/create-sub-type', ...writeSubTypes('create'), positionNeedsReorder, validate(createClothSubTypeSchema, 'body'), clothSubTypeController.createSubType);
+router.put('/update-sub-type/:id', ...writeSubTypes('edit'), idParam, positionNeedsReorder, validate(updateClothSubTypeSchema, 'body'), clothSubTypeController.updateSubType);
+router.patch('/move-sub-type/:id', ...writeSubTypes('reorder'), idParam, moveBody, clothSubTypeController.moveSubType);
+router.patch('/activate-sub-type/:id', ...writeSubTypes('changeStatus'), idParam, clothSubTypeController.activateSubType);
+router.patch('/deactivate-sub-type/:id', ...writeSubTypes('changeStatus'), idParam, clothSubTypeController.deactivateSubType);
+router.delete('/delete-sub-type/:id', ...writeSubTypes('delete'), idParam, clothSubTypeController.deleteSubType);
 
 export default router;

@@ -10,6 +10,7 @@ import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import UsageBar from '../../../../components/common/UsageBar';
 import { useToast } from '../../../../components/common/Toast';
 import { SORT_OPTIONS, STATUS_OPTIONS } from '../constants';
@@ -29,6 +30,7 @@ const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'precedence' };
  * @param {(search: string) => Promise<Array<{ value, label }>>} props.loadTypeOptions
  */
 const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
+  const access = useModuleAccess('TYPES_OF_CLOTHES');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -75,11 +77,18 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   const { usage, canWrite, pagination } = data;
+  // canWrite: the vendor may write sub types at all; access: what this user
+  // may do (one set of permissions covers types and sub types).
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canChangeStatus = canWrite && access.can('changeStatus');
+  const canDelete = canWrite && access.can('delete');
+  const mayReorder = canWrite && access.can('reorder');
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   const typeInactive = type.status !== 'A';
   const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all';
   // Arrows only when the vendor sees the true order: every row, in precedence order.
-  const canReorder = canWrite && filters.sortBy === 'precedence' && !filters.search && filters.status === 'all';
+  const canReorder = mayReorder && filters.sortBy === 'precedence' && !filters.search && filters.status === 'all';
 
   const handleSave = async ({ name, precedence, typeId }) => {
     try {
@@ -152,32 +161,30 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
     });
   }
 
-  const actions = canWrite
-    ? [
-        { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, subType: row }), disabled: (row) => busyId === row._id },
-        {
-          label: 'Deactivate',
-          variant: 'ghost',
-          show: (row) => row.status === 'A',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, api.deactivateSubType, `"${row.name}" marked inactive.`),
-        },
-        {
-          label: 'Activate',
-          variant: 'ghost',
-          show: (row) => row.status === 'I',
-          disabled: (row) => busyId === row._id || typeInactive,
-          onClick: (row) => runRowAction(row, api.activateSubType, `"${row.name}" marked active.`),
-        },
-        { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
-      ]
-    : [];
+  const actions = [
+    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, subType: row }), disabled: (row) => busyId === row._id },
+    canChangeStatus && {
+      label: 'Deactivate',
+      variant: 'ghost',
+      show: (row) => row.status === 'A',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, api.deactivateSubType, `"${row.name}" marked inactive.`),
+    },
+    canChangeStatus && {
+      label: 'Activate',
+      variant: 'ghost',
+      show: (row) => row.status === 'I',
+      disabled: (row) => busyId === row._id || typeInactive,
+      onClick: (row) => runRowAction(row, api.activateSubType, `"${row.name}" marked active.`),
+    },
+    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
+  ].filter(Boolean);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <UsageBar usage={usage} singular="sub type" plural="sub types" compact />
-        {canWrite && (
+        {canCreate && (
           <Button
             size="sm"
             onClick={() => setFormState({ open: true, subType: null })}
@@ -233,7 +240,7 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
               <EmptyState
                 size="sm"
                 title={hasActiveFilters ? 'No sub types match your filters' : `No sub types in ${type.name} yet`}
-                description={!hasActiveFilters && canWrite && !typeInactive ? `Add one, e.g. ${type.name}1.` : ''}
+                description={!hasActiveFilters && canCreate && !typeInactive ? `Add one, e.g. ${type.name}1.` : ''}
               />
             )}
             caption={`Sub types of ${type.name}`}
@@ -250,6 +257,7 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
         <ClothFormModal
           kind="subType"
           item={formState.subType}
+          canSetPosition={mayReorder}
           total={usage?.used ?? 0}
           parentType={type}
           loadTypeOptions={formState.subType ? loadTypeOptions : undefined}

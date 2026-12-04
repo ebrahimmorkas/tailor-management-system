@@ -51,7 +51,7 @@ const NavLinks = ({ items, activeKey, onSelect }) => (
 
 const UserFooter = ({ user, onLogout }) => {
   if (!user) return null;
-  const displayName = user.name || user.username || user.email || 'Account';
+  const displayName = user.name || user.email || 'Account';
   const role = capitalize(user.role);
 
   return (
@@ -92,7 +92,7 @@ const UserFooter = ({ user, onLogout }) => {
  * @param {Array<{key: string, label: string, icon?: Function}>} [props.items] - Nav links, defaults to DEFAULT_NAV_ITEMS.
  * @param {string} props.activeKey - Key of the currently active item.
  * @param {Function} props.onNavigate - Called with an item's key when it is selected.
- * @param {Object} [props.user] - Current user ({ name, username, email, role }); footer is omitted if absent.
+ * @param {Object} [props.user] - Current user ({ name, email, role }); footer is omitted if absent.
  * @param {Function} [props.onLogout] - Called when the footer's logout button is clicked.
  */
 const Sidebar = ({

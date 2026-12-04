@@ -66,10 +66,6 @@ const websiteMasterSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
-    isAdminAddingUserFeatureAllowed: {
-        type: Boolean,
-        default: false
-    },
 
     // Measurement Master
     // Off here = the module is unavailable to every vendor: no read, no write.
@@ -81,6 +77,11 @@ const websiteMasterSchema = new mongoose.Schema({
     // Customers
     // Off here = the Customers module is unavailable to every vendor: no read, no write.
     isCustomersModuleFeatureOn: {
+        type: Boolean,
+        default: false
+    },
+    // The Add Customer module (admin-created customer accounts).
+    isAdminAddingCustomersFeatureAllowed: {
         type: Boolean,
         default: false
     },
@@ -100,7 +101,8 @@ const websiteMasterSchema = new mongoose.Schema({
 
     // Role Master
     // Off here = the Role Master module is unavailable to every vendor: no
-    // read, no write.
+    // read, no write. Also the write switch of the Users module (staff users
+    // can be listed, but not created / changed, while it is off).
     isRoleMasterFeatureOn: {
         type: Boolean,
         default: true

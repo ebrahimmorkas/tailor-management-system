@@ -6,6 +6,7 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import Switch from '../../../../components/common/Switch/Switch';
 import Badge from '../../../../components/common/Badge/Badge';
 import Spinner from '../../../../components/common/Spinner/Spinner';
+import PermissionMatrix from '../../../../components/common/PermissionMatrix';
 import RoleUsersNotice from './RoleUsersNotice';
 import * as roleMasterApi from '../api/roleMasterApi';
 import {
@@ -37,10 +38,12 @@ const toSelection = (role) => Object.fromEntries(
  * @param {Array|null} props.assignableModules - [{ moduleCode, moduleName, availablePermissions }], null while loading
  * @param {string} props.modulesError - the assignable modules could not be loaded
  * @param {boolean} props.readOnly - view only (vendor's Role Master is read-only)
+ * @param {(moduleCode, permission) => boolean} [props.canGrant] - whether the signed-in user may give
+ *   this permission (a staff user only gives what they hold); omitted = everything
  * @param {(values) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {Function} props.onClose
  */
-const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false, onSubmit, onClose }) => {
+const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false, canGrant, onSubmit, onClose }) => {
   const isEdit = !!role;
   const [roleName, setRoleName] = useState(role?.roleName || '');
   const [description, setDescription] = useState(role?.description || '');
@@ -52,6 +55,10 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
   const [confirmInfo, setConfirmInfo] = useState(null);
 
   const unavailableModules = (role?.modules || []).filter((m) => !m.isAvailable);
+  // What the role already gave can always be kept or removed; only adding
+  // is limited to what the signed-in user may give.
+  const original = toSelection(role);
+  const isGrantable = (moduleCode, permission) => !canGrant || canGrant(moduleCode, permission) || !!original[moduleCode]?.has(permission);
 
   const togglePermission = (moduleCode, permission, checked) => {
     setSelection((prev) => {
@@ -67,8 +74,16 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
     if (errors.modules) setErrors((prev) => ({ ...prev, modules: '' }));
   };
 
+  // Whole row on / off - only the permissions the user may change move.
   const toggleWholeModule = (module, checked) => {
-    setSelection((prev) => ({ ...prev, [module.moduleCode]: new Set(checked ? module.availablePermissions : []) }));
+    setSelection((prev) => {
+      const next = new Set(prev[module.moduleCode] || []);
+      module.availablePermissions
+        .filter((permission) => isGrantable(module.moduleCode, permission))
+        .forEach((permission) => (checked ? next.add(permission) : next.delete(permission)));
+      if (checked && next.size > 0) next.add('view');
+      return { ...prev, [module.moduleCode]: next };
+    });
   };
 
   const validate = () => {
@@ -240,58 +255,30 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
               ) : assignableModules.length === 0 ? (
                 <p className="text-sm text-gray-500">No modules are available to add to a role.</p>
               ) : (
-                <div className="overflow-x-auto rounded-lg border border-gray-200">
-                  <table className="min-w-full text-sm">
-                    <thead className="bg-gray-50 text-gray-600">
-                      <tr>
-                        <th scope="col" className="px-3 py-2 text-left font-medium">Module</th>
-                        {PERMISSIONS.map((p) => (
-                          <th key={p.key} scope="col" className="px-2 py-2 text-center font-medium whitespace-nowrap">{p.label}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100">
-                      {assignableModules.map((module) => {
-                        const chosen = selection[module.moduleCode] || new Set();
-                        const allChosen = module.availablePermissions.every((key) => chosen.has(key));
-                        const hasOtherThanView = [...chosen].some((key) => key !== 'view');
-                        return (
-                          <tr key={module.moduleCode}>
-                            <th scope="row" className="px-3 py-2 text-left font-normal">
-                              <label className="flex items-center gap-2">
-                                <input
-                                  type="checkbox"
-                                  className="h-4 w-4 rounded border-gray-300"
-                                  checked={allChosen}
-                                  disabled={readOnly}
-                                  aria-label={`All permissions for ${module.moduleName}`}
-                                  onChange={(e) => toggleWholeModule(module, e.target.checked)}
-                                />
-                                <span className="font-medium text-gray-900">{module.moduleName}</span>
-                              </label>
-                            </th>
-                            {PERMISSIONS.map((p) => (
-                              <td key={p.key} className="px-2 py-2 text-center">
-                                {module.availablePermissions.includes(p.key) ? (
-                                  <input
-                                    type="checkbox"
-                                    className="h-4 w-4 rounded border-gray-300"
-                                    checked={chosen.has(p.key)}
-                                    disabled={readOnly || (p.key === 'view' && hasOtherThanView)}
-                                    aria-label={`${p.label} - ${module.moduleName}`}
-                                    onChange={(e) => togglePermission(module.moduleCode, p.key, e.target.checked)}
-                                  />
-                                ) : (
-                                  <span className="text-gray-300" aria-label="Not available">—</span>
-                                )}
-                              </td>
-                            ))}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <PermissionMatrix
+                  caption="Modules and permissions"
+                  permissions={PERMISSIONS}
+                  rows={assignableModules.map((module) => ({
+                    key: module.moduleCode,
+                    label: module.moduleName,
+                    availablePermissions: module.availablePermissions,
+                  }))}
+                  readOnly={readOnly}
+                  getCellState={(row, permission) => {
+                    const chosen = selection[row.key] || new Set();
+                    const hasOtherThanView = [...chosen].some((key) => key !== 'view');
+                    const allowed = isGrantable(row.key, permission);
+                    return {
+                      checked: chosen.has(permission),
+                      // View stays while another permission is on; what the
+                      // user may not give stays as it was.
+                      disabled: (permission === 'view' && hasOtherThanView) || !allowed,
+                      title: allowed ? undefined : 'You can only give permissions you have yourself.',
+                    };
+                  }}
+                  onToggle={(row, permission, checked) => togglePermission(row.key, permission, checked)}
+                  onToggleRow={(row, checked) => toggleWholeModule(assignableModules.find((m) => m.moduleCode === row.key), checked)}
+                />
               )}
 
               {unavailableModules.length > 0 && (

@@ -4,6 +4,7 @@ import authenticate from '../middlewares/authenticate.js';
 import authorize from '../middlewares/authorize.js';
 import checkModuleAssigned from '../middlewares/checkModuleAssigned.js';
 import checkFeatureAccess from '../middlewares/checkFeatureAccess.js';
+import checkPermission from '../middlewares/checkPermission.js';
 import validate from '../middlewares/validate.js';
 import {
     createRoleSchema,
@@ -12,13 +13,16 @@ import {
     listRolesQuerySchema
 } from '../middlewares/validations/roleMasterValidations.js';
 
-// Every route: logged-in owner + ROLE_MASTER module assigned.
-//   read  - WebsiteMaster flag on (CompanyMaster flag may be off: read-only vendor)
-//   write - WebsiteMaster AND CompanyMaster flag on
+// Every route: logged-in owner or staff + ROLE_MASTER module assigned.
+//   read  - WebsiteMaster flag on (CompanyMaster flag may be off: read-only
+//           vendor) + the user's 'view' permission
+//   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
+//           for that operation (the owner has every permission)
 // Activate / deactivate is part of update-role (status in the body).
-const base = [authenticate, authorize('owner'), checkModuleAssigned('ROLE_MASTER')];
-const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read')];
-const write = [...base, checkFeatureAccess(FEATURE_FLAG, 'write')];
+const MODULE = 'ROLE_MASTER';
+const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
+const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
+const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
 const idParam = validate(roleIdParamSchema, 'params');
 
 const router = Router();
@@ -29,9 +33,9 @@ router.get('/get-assignable-modules', ...read, roleMasterController.getAssignabl
 router.get('/get-role/:id', ...read, idParam, roleMasterController.getRoleById);
 router.get('/get-role-users/:id', ...read, idParam, roleMasterController.getRoleUsers);
 
-router.post('/create-role', ...write, validate(createRoleSchema, 'body'), roleMasterController.createRole);
-router.put('/update-role/:id', ...write, idParam, validate(updateRoleSchema, 'body'), roleMasterController.updateRole);
+router.post('/create-role', ...write('create'), validate(createRoleSchema, 'body'), roleMasterController.createRole);
+router.put('/update-role/:id', ...write('edit'), idParam, validate(updateRoleSchema, 'body'), roleMasterController.updateRole);
 // Soft delete; the role is taken off its users.
-router.delete('/delete-role/:id', ...write, idParam, roleMasterController.deleteRole);
+router.delete('/delete-role/:id', ...write('delete'), idParam, roleMasterController.deleteRole);
 
 export default router;

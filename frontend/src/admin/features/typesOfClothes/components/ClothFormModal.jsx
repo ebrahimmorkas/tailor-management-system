@@ -24,9 +24,11 @@ const LABELS = {
  * @param {{ _id: string, name: string }} [props.parentType] - sub types: the type it is in now
  * @param {(search: string) => Promise<Array<{ value: string, label: string }>>} [props.loadTypeOptions] - sub type edit: types to move it to
  * @param {(values: { name: string, precedence: string, typeId?: string }) => Promise<{ success: boolean, message?: string }>} props.onSubmit
+ * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, onSubmit, onClose }) => {
+const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPosition = true, onSubmit, onClose }) => {
   const isEdit = !!item;
   const labels = LABELS[kind];
   const canChangeType = kind === 'subType' && isEdit && !!loadTypeOptions;
@@ -157,19 +159,21 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, onSubm
           />
         )}
 
-        <PrecedenceInput
-          id="cloth-precedence"
-          value={isMovingType ? '' : precedence}
-          isEdit={isEdit}
-          total={total}
-          disabled={isMovingType}
-          hint={isMovingType ? 'Placed last in the new type.' : undefined}
-          error={errors.precedence}
-          onChange={(value) => {
-            setPrecedence(value);
-            clearError('precedence');
-          }}
-        />
+        {canSetPosition && (
+          <PrecedenceInput
+            id="cloth-precedence"
+            value={isMovingType ? '' : precedence}
+            isEdit={isEdit}
+            total={total}
+            disabled={isMovingType}
+            hint={isMovingType ? 'Placed last in the new type.' : undefined}
+            error={errors.precedence}
+            onChange={(value) => {
+              setPrecedence(value);
+              clearError('precedence');
+            }}
+          />
+        )}
       </form>
     </Modal>
   );

@@ -12,6 +12,7 @@ import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import UsageBar from '../../../../components/common/UsageBar';
 import { useToast } from '../../../../components/common/Toast';
 import { formatZonedDate } from '../../../../utils/zonedDate';
@@ -42,6 +43,7 @@ const loadTypeOptions = (search) => api
  * sub types are hidden entirely when subTypes.visible is false.
  */
 const TypesOfClothesPage = () => {
+  const access = useModuleAccess('TYPES_OF_CLOTHES');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -124,10 +126,16 @@ const TypesOfClothesPage = () => {
   };
 
   const { usage, canWrite, pagination, subTypes: subTypeAccess } = data;
+  // canWrite: the vendor may write at all; access: what this user may do.
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canChangeStatus = canWrite && access.can('changeStatus');
+  const canDelete = canWrite && access.can('delete');
+  const mayReorder = canWrite && access.can('reorder');
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
   // Arrows only when the vendor sees the true order: every row, in precedence order.
-  const canReorder = canWrite && filters.sortBy === 'precedence' && !hasActiveFilters;
+  const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
   const handleSave = async ({ name, precedence }) => {
     try {
@@ -238,10 +246,10 @@ const TypesOfClothesPage = () => {
               onMove={(direction) => runTypeAction(type, (typeId) => api.moveType(typeId, direction))}
             />
           )}
-          {canWrite && (
+          {(canEdit || canChangeStatus || canDelete) && (
             <div className="flex flex-wrap gap-1.5">
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => setFormState({ open: true, type })}>Edit</Button>
-              {type.status === 'A' ? (
+              {canEdit && <Button size="sm" variant="secondary" disabled={busy} onClick={() => setFormState({ open: true, type })}>Edit</Button>}
+              {!canChangeStatus ? null : type.status === 'A' ? (
                 <Button size="sm" variant="ghost" disabled={busy} onClick={() => deactivate(type)}>Deactivate</Button>
               ) : (
                 <Button
@@ -253,7 +261,7 @@ const TypesOfClothesPage = () => {
                   Activate
                 </Button>
               )}
-              <Button size="sm" variant="danger" disabled={busy} onClick={() => setPendingConfirm({ kind: 'delete', type })}>Delete</Button>
+              {canDelete && <Button size="sm" variant="danger" disabled={busy} onClick={() => setPendingConfirm({ kind: 'delete', type })}>Delete</Button>}
             </div>
           )}
         </div>
@@ -283,7 +291,7 @@ const TypesOfClothesPage = () => {
             The clothes you stitch{subTypeAccess?.visible ? ', and their sub types' : ''}, in your own order.
           </p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <Button
             onClick={() => setFormState({ open: true, type: null })}
             disabled={!!limitReached}
@@ -336,7 +344,7 @@ const TypesOfClothesPage = () => {
             </Button>
           </div>
         </div>
-        {canWrite && !canReorder && (
+        {mayReorder && !canReorder && (
           <p className="text-xs text-gray-500">To move types up or down, sort by “Your order” and clear the filters.</p>
         )}
       </div>
@@ -354,7 +362,7 @@ const TypesOfClothesPage = () => {
           <EmptyState
             size="sm"
             title={hasActiveFilters ? 'No types match your filters' : 'No types of clothes yet'}
-            description={hasActiveFilters ? 'Try changing or clearing the filters.' : canWrite ? 'Add your first type, e.g. Kurta.' : ''}
+            description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first type, e.g. Kurta.' : ''}
           />
         ) : (
           <ul aria-label="Types of clothes" aria-busy={loading} className={loading ? 'opacity-60' : ''}>
@@ -387,6 +395,7 @@ const TypesOfClothesPage = () => {
         <ClothFormModal
           kind="type"
           item={formState.type}
+          canSetPosition={mayReorder}
           total={usage?.used ?? 0}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, type: null })}

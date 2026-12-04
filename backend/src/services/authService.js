@@ -1,66 +1,17 @@
 import bcrypt from 'bcryptjs';
-import User from '../models/User.js';
+import User, { LIVE_USER_STATUSES } from '../models/User.js';
 import RefreshToken from '../models/RefreshToken.js';
 import { generateAccessToken, generateRefreshToken, verifyRefreshToken, hashToken } from '../utils/token.js';
 import common from '../utils/common.js';
 import logger from '../utils/logger.js';
 
-const getSaltRounds = () => Number(process.env.SALT_ROUNDS) || 12;
-
 // The minimal user shape every auth response carries.
 const toAuthUser = (user) => ({
     _id: user._id,
     name: user.name,
-    username: user.username,
     email: user.email,
     role: user.role
 });
-
-const getUserCount = async (vendorId) => {
-    try {
-        const count = await User.countDocuments({ vendorId, status: { $ne: 'D' } });
-        return common.returnResult(true, 200, 'User count fetched successfully', { count });
-    } catch (err) {
-        throw err;
-    }
-};
-
-const registerUser = async ({ vendorId, name, username, email, phone_no, whatsapp_no, password }) => {
-    try {
-        const existingUser = await User.findOne({
-            vendorId,
-            $or: [{ username }, { email }, { phone_no }]
-        });
-
-        if (existingUser) {
-            return common.returnResult(false, 409, 'User already exists with the given username, email or phone number');
-        }
-
-        const hashedPassword = await bcrypt.hash(password, getSaltRounds());
-
-        const user = await User.create({
-            vendorId,
-            name,
-            username,
-            email,
-            phone_no,
-            whatsapp_no,
-            password: hashedPassword,
-            authProvider: 'local',
-            role: 'user',
-            // Signing up counts as the first login.
-            lastLoginAt: new Date()
-        });
-
-        return common.returnResult(true, 201, 'User registered successfully', { user: toAuthUser(user) });
-    } catch (err) {
-        // Race condition: register clicked at the same time for the same credentials.
-        if (err.code === 11000) {
-            return common.returnResult(false, 409, 'User already exists with the given username, email or phone number');
-        }
-        throw err;
-    }
-};
 
 // User.lastLoginAt. A session renewal counts too - a user who comes back days
 // later while still logged in never sees the login form - but the access
@@ -97,8 +48,10 @@ const loginUser = async ({ identifier, password }, deviceMeta, vendorId) => {
 
         const user = await User.findOne({
             vendorId,
-            $or: [{ username: identifier }, { email: identifier }, { phone_no: identifier }],
-            status: { $ne: 'D' }
+            $or: [{ email: identifier }, { phone_no: identifier }],
+            // Live accounts only (a deleted account's email / phone may now
+            // belong to a new one) - matches the unique indexes' filter.
+            status: { $in: LIVE_USER_STATUSES }
         }).select('+password');
 
         if (!user) {
@@ -358,10 +311,8 @@ const logoutAllDevices = async (incomingRefreshToken) => {
 };
 
 export default {
-    registerUser,
     loginUser,
     refreshAccessToken,
     logoutUser,
-    logoutAllDevices,
-    getUserCount
+    logoutAllDevices
 };

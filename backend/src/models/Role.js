@@ -13,8 +13,8 @@ export const ROLE_MODULES_MAX = 50;
 export const DEFAULT_ROLES_ALLOWED = 5;
 
 // A role a vendor builds for its staff: a name plus, per module, the
-// operations allowed in it (MODULE_PERMISSIONS). Users get a role through
-// User.roleId (Users module). A role may have no modules yet - they can be
+// operations allowed in it (MODULE_PERMISSIONS). Users get roles through
+// User.roles (Users module), each with its own expiry date. A role may have no modules yet - they can be
 // added later.
 //
 // Gated by the ROLE_MASTER module + isRoleMasterFeatureOn (see

@@ -31,7 +31,7 @@ const WEBSITE_MASTER = {
     // Users
     isForgotPasswordFunctionalityOn: false,
     isPasswordChangeFeatureByAdminAllowed: true,
-    isAdminAddingUserFeatureAllowed: true,
+    isAdminAddingCustomersFeatureAllowed: true,
 
     // Measurement Master
     isMeasurementMasterFeatureOn: true,

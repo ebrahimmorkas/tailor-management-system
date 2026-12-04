@@ -5,6 +5,11 @@ import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
 import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
 import { DEFAULT_ROLES_ALLOWED } from './Role.js';
+import {
+    DEFAULT_USERS_ALLOWED,
+    DEFAULT_SUB_MODULES_ALLOWED_TO_ASSIGN,
+    DEFAULT_SUB_MODULES_ALLOWED_AT_ONE_TIME
+} from './User.js';
 import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from './EmbroideryMaster.js';
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
 import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
@@ -136,12 +141,28 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Modules
 
-    // Users
-    // Most user accounts this vendor may have - checked on registration.
-    // null = no limit.
+    // Users (staff accounts - Users module, gated by isRoleMasterFeatureOn)
+    // Most staff users (active + inactive) this vendor may have. The owner is
+    // never counted. null = no limit.
     numberOfUsersAllowed: {
         type: Number,
-        default: null,
+        default: DEFAULT_USERS_ALLOWED,
+        min: 0
+    },
+    // Most staff users that may hold extra modules (permissions given
+    // directly, outside a role) at the same time - 2 = two users may have
+    // them, a third may not. Users whose extra modules have all expired, and
+    // deleted users, are not counted. null = no limit.
+    numberOfSubModulesAllowedToAssigned: {
+        type: Number,
+        default: DEFAULT_SUB_MODULES_ALLOWED_TO_ASSIGN,
+        min: 0
+    },
+    // Most extra modules (not yet expired) one staff user may hold. Modules
+    // that come from roles are not counted. null = no limit.
+    numberOfSubModulesAllowedToAssignedAtOneTime: {
+        type: Number,
+        default: DEFAULT_SUB_MODULES_ALLOWED_AT_ONE_TIME,
         min: 0
     },
     isForgotPasswordFunctionalityOn: {
@@ -150,10 +171,6 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // Off by default - a sensitive capability, opt-in per vendor.
     isPasswordChangeFeatureByAdminAllowed: {
-        type: Boolean,
-        default: false
-    },
-    isAdminAddingUserFeatureAllowed: {
         type: Boolean,
         default: false
     },
@@ -190,6 +207,11 @@ const companyMasterSchema = new mongoose.Schema({
     // true = the ITS number field exists for this vendor (form, list, search,
     // responses). false = it is hidden everywhere and never written.
     displayITSNumberField: {
+        type: Boolean,
+        default: false
+    },
+    // The Add Customer module (admin-created customer accounts).
+    isAdminAddingCustomersFeatureAllowed: {
         type: Boolean,
         default: false
     },

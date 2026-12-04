@@ -47,8 +47,10 @@ const validate = (s) => {
  * Company Settings > Bill Number: numeric / alphanumeric, auto / manual,
  * min / max length, and (alphanumeric only) prefix and - / characters.
  * New rules apply to new customers and edited bill numbers only.
+ *
+ * @param {boolean} [props.readOnly] - view only (the user may not edit Company Settings)
  */
-const BillNumberSettingsCard = () => {
+const BillNumberSettingsCard = ({ readOnly = false }) => {
   const toast = useToast();
   const [settings, setSettings] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -121,94 +123,103 @@ const BillNumberSettingsCard = () => {
 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-6">
-      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-        <RadioGroup
-          label="Bill number type"
-          name="bill-format"
-          options={FORMAT_OPTIONS}
-          value={settings.format}
-          onChange={(value) => setField('format', value)}
-        />
-        <RadioGroup
-          label="Bill number entry"
-          name="bill-mode"
-          options={MODE_OPTIONS}
-          value={settings.generationMode}
-          onChange={(value) => setField('generationMode', value)}
-        />
-      </div>
+      {readOnly && (
+        <p className="rounded-lg bg-yellow-50 px-4 py-2 text-sm text-yellow-800">You can view these settings but not change them.</p>
+      )}
+      {/* A disabled fieldset disables every field inside it. */}
+      <fieldset disabled={readOnly} className="space-y-6">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <RadioGroup
+            label="Bill number type"
+            name="bill-format"
+            options={FORMAT_OPTIONS}
+            value={settings.format}
+            onChange={(value) => setField('format', value)}
+          />
+          <RadioGroup
+            label="Bill number entry"
+            name="bill-mode"
+            options={MODE_OPTIONS}
+            value={settings.generationMode}
+            onChange={(value) => setField('generationMode', value)}
+          />
+        </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <InputField
-          label="Minimum length"
-          type="number"
-          name="minLength"
-          id="bill-min-length"
-          min={LENGTH_MIN}
-          max={LENGTH_MAX}
-          value={String(settings.minLength)}
-          error={errors.minLength}
-          onChange={(e) => setField('minLength', e.target.value)}
-        />
-        <InputField
-          label="Maximum length"
-          type="number"
-          name="maxLength"
-          id="bill-max-length"
-          min={LENGTH_MIN}
-          max={LENGTH_MAX}
-          value={String(settings.maxLength)}
-          error={errors.maxLength}
-          onChange={(e) => setField('maxLength', e.target.value)}
-        />
-        {isAlphanumeric && (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <InputField
-            label="Prefix (optional)"
-            name="prefix"
-            id="bill-prefix"
-            placeholder="e.g. TM"
-            maxLength={PREFIX_MAX}
-            autoComplete="off"
-            value={settings.prefix}
-            error={errors.prefix}
-            onChange={(e) => setField('prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            label="Minimum length"
+            type="number"
+            name="minLength"
+            id="bill-min-length"
+            min={LENGTH_MIN}
+            max={LENGTH_MAX}
+            value={String(settings.minLength)}
+            error={errors.minLength}
+            onChange={(e) => setField('minLength', e.target.value)}
+          />
+          <InputField
+            label="Maximum length"
+            type="number"
+            name="maxLength"
+            id="bill-max-length"
+            min={LENGTH_MIN}
+            max={LENGTH_MAX}
+            value={String(settings.maxLength)}
+            error={errors.maxLength}
+            onChange={(e) => setField('maxLength', e.target.value)}
+          />
+          {isAlphanumeric && (
+            <InputField
+              label="Prefix (optional)"
+              name="prefix"
+              id="bill-prefix"
+              placeholder="e.g. TM"
+              maxLength={PREFIX_MAX}
+              autoComplete="off"
+              value={settings.prefix}
+              error={errors.prefix}
+              onChange={(e) => setField('prefix', e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+            />
+          )}
+        </div>
+
+        {isAlphanumeric && (
+          <Checkbox
+            id="bill-allow-special"
+            name="allowSpecialCharacters"
+            label="Allow - and / in bill numbers"
+            description="For bill numbers like A-102 or 2025/15 typed by you."
+            checked={!!settings.allowSpecialCharacters}
+            onChange={(e) => setField('allowSpecialCharacters', e.target.checked)}
           />
         )}
-      </div>
 
-      {isAlphanumeric && (
-        <Checkbox
-          id="bill-allow-special"
-          name="allowSpecialCharacters"
-          label="Allow - and / in bill numbers"
-          description="For bill numbers like A-102 or 2025/15 typed by you."
-          checked={!!settings.allowSpecialCharacters}
-          onChange={(e) => setField('allowSpecialCharacters', e.target.checked)}
-        />
+        <div className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
+          {settings.generationMode === 'auto' ? (
+            preview
+              ? <>First automatic bill number with these settings: <span className="font-mono font-semibold">{preview}</span></>
+              : <span className="text-red-600">The prefix leaves no room for the number - raise the maximum length.</span>
+          ) : (
+            <>You will type the bill number for every new customer.</>
+          )}
+          <p className="mt-1 text-xs text-gray-500">
+            Changes apply to new customers and edited bill numbers only. Existing bill numbers stay as they are.
+            A deleted customer&apos;s bill number is never reused.
+          </p>
+        </div>
+
+      </fieldset>
+
+      {!readOnly && (
+        <div className="flex justify-end gap-2">
+          <Button variant="outline" onClick={() => { setSettings(saved); setErrors({}); }} disabled={!isDirty || saving}>
+            Reset
+          </Button>
+          <Button type="submit" loading={saving} loadingText="Saving…" disabled={!isDirty}>
+            Save
+          </Button>
+        </div>
       )}
-
-      <div className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
-        {settings.generationMode === 'auto' ? (
-          preview
-            ? <>First automatic bill number with these settings: <span className="font-mono font-semibold">{preview}</span></>
-            : <span className="text-red-600">The prefix leaves no room for the number - raise the maximum length.</span>
-        ) : (
-          <>You will type the bill number for every new customer.</>
-        )}
-        <p className="mt-1 text-xs text-gray-500">
-          Changes apply to new customers and edited bill numbers only. Existing bill numbers stay as they are.
-          A deleted customer&apos;s bill number is never reused.
-        </p>
-      </div>
-
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={() => { setSettings(saved); setErrors({}); }} disabled={!isDirty || saving}>
-          Reset
-        </Button>
-        <Button type="submit" loading={saving} loadingText="Saving…" disabled={!isDirty}>
-          Save
-        </Button>
-      </div>
     </form>
   );
 };

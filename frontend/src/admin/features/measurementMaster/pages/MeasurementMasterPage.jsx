@@ -13,6 +13,7 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
 import { useToast } from '../../../../components/common/Toast';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const SORT_OPTIONS = [
@@ -46,6 +47,7 @@ const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.ge
  * canWrite: false (vendor's feature switched off - read only).
  */
 const MeasurementMasterPage = () => {
+  const access = useModuleAccess('MEASUREMENT_MASTER');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -123,7 +125,13 @@ const MeasurementMasterPage = () => {
   const { usage, canWrite, pagination } = data;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   // Arrows only when the vendor sees the true order: every row, in precedence order.
-  const canReorder = canWrite && filters.sortBy === 'precedence' && !hasActiveFilters;
+  // canWrite: the vendor may write at all; access: what this user may do.
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canChangeStatus = canWrite && access.can('changeStatus');
+  const canDelete = canWrite && access.can('delete');
+  const mayReorder = canWrite && access.can('reorder');
+  const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
   const handleSave = async ({ name, precedence }) => {
     try {
@@ -195,26 +203,24 @@ const MeasurementMasterPage = () => {
     });
   }
 
-  const actions = canWrite
-    ? [
-        { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, measurement: row }), disabled: (row) => busyId === row._id },
-        {
-          label: 'Deactivate',
-          variant: 'ghost',
-          show: (row) => row.status === 'A',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, measurementApi.deactivateMeasurement, `"${row.name}" marked inactive.`),
-        },
-        {
-          label: 'Activate',
-          variant: 'ghost',
-          show: (row) => row.status === 'I',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, measurementApi.activateMeasurement, `"${row.name}" marked active.`),
-        },
-        { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
-      ]
-    : [];
+  const actions = [
+    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, measurement: row }), disabled: (row) => busyId === row._id },
+    canChangeStatus && {
+      label: 'Deactivate',
+      variant: 'ghost',
+      show: (row) => row.status === 'A',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, measurementApi.deactivateMeasurement, `"${row.name}" marked inactive.`),
+    },
+    canChangeStatus && {
+      label: 'Activate',
+      variant: 'ghost',
+      show: (row) => row.status === 'I',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, measurementApi.activateMeasurement, `"${row.name}" marked active.`),
+    },
+    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
+  ].filter(Boolean);
 
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
@@ -223,7 +229,7 @@ const MeasurementMasterPage = () => {
           <h1 className="text-xl font-semibold text-gray-900">Measurement Master</h1>
           <p className="text-sm text-gray-500">The measurements you take for your customers.</p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <Button
             onClick={() => setFormState({ open: true, measurement: null })}
             disabled={!!limitReached}
@@ -276,7 +282,7 @@ const MeasurementMasterPage = () => {
             </Button>
           </div>
         </div>
-        {canWrite && !canReorder && (
+        {mayReorder && !canReorder && (
           <p className="text-xs text-gray-500">To move measurements up or down, sort by “Your order” and clear the filters.</p>
         )}
       </div>
@@ -300,7 +306,7 @@ const MeasurementMasterPage = () => {
               <EmptyState
                 size="sm"
                 title={hasActiveFilters ? 'No measurements match your filters' : 'No measurements yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canWrite ? 'Add your first measurement, e.g. Chest or Waist.' : ''}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first measurement, e.g. Chest or Waist.' : ''}
               />
             )}
             caption="Measurements"
@@ -330,6 +336,7 @@ const MeasurementMasterPage = () => {
 
       {formState.open && (
         <MeasurementFormModal
+          canSetPosition={mayReorder}
           isOpen
           measurement={formState.measurement}
           total={usage?.used ?? 0}

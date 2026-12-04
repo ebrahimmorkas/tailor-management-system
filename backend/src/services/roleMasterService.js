@@ -61,15 +61,6 @@ const roleLock = (vendorId) => {
     }
 };
 
-// Ids of the modules that can go into a role right now.
-const assignableModuleIds = (moduleIndex) => {
-    try {
-        return new Set([...moduleIndex.assignableByCode.values()].map((module) => String(module._id)));
-    } catch (err) {
-        throw err;
-    }
-};
-
 // CompanyMaster.numberOfRolesAllowed: null = unlimited; a document written
 // before the field existed (undefined) gets the model default.
 const resolveLimit = (companyMasterData) => {
@@ -93,30 +84,11 @@ const fetchUsage = async (vendorId, companyMasterData) => {
     }
 };
 
-/**
- * Everything needed to read or write a role's modules, from the cached
- * module catalogue + this vendor's masters (no extra database reads):
- *   modulesById      - every active catalogue module
- *   assignableByCode - modules that can go into a role right now: actively
- *                      assigned to the vendor, switched on platform-wide and
- *                      with at least one availablePermission (not Dashboard)
- */
+// modulesById / assignableByCode / assignableIds - see
+// moduleMasterService.fetchModuleIndex.
 const loadModuleIndex = async (companyMasterData, websiteMasterData) => {
     try {
-        const [allResult, visibleResult] = await Promise.all([
-            moduleMasterService.fetchAllActiveModules(),
-            moduleMasterService.fetchVisibleModulesForVendor(companyMasterData, websiteMasterData)
-        ]);
-        if (!allResult.isSuccess) return { error: allResult };
-        if (!visibleResult.isSuccess) return { error: visibleResult };
-
-        const modulesById = new Map(allResult.meta.modules.map((module) => [String(module._id), module]));
-        const assignableByCode = new Map(
-            visibleResult.meta.modules
-                .filter((module) => (module.availablePermissions || []).length > 0)
-                .map((module) => [module.code, module])
-        );
-        return { modulesById, assignableByCode };
+        return await moduleMasterService.fetchModuleIndex(companyMasterData, websiteMasterData);
     } catch (err) {
         throw err;
     }
@@ -162,12 +134,43 @@ const resolveRequestedModules = (requested, assignableByCode) => {
     }
 };
 
+/**
+ * A staff user may only put in a role the permissions they hold themselves
+ * (the owner may put anything). Only what the change ADDS for the role's
+ * users is checked: `previous` is what the role already gave them (empty for
+ * a new role or one being switched on).
+ * @param {Array<{ moduleId, permissions }>} modules - resolved, as stored
+ * @param {Array<{ moduleId, permissions }>} previous
+ * @param {Map<string, string[]>|null} editorPermissions - null = owner
+ * @returns returnResult on refusal, or null
+ */
+const checkGrantable = (modules, previous, editorPermissions, moduleIndex) => {
+    try {
+        if (editorPermissions === null) return null;
+        const before = new Map(previous.map((entry) => [String(entry.moduleId), new Set(entry.permissions)]));
+        const refused = [];
+        modules.forEach((entry) => {
+            const module = moduleIndex.modulesById.get(String(entry.moduleId));
+            if (!module) return;
+            const had = before.get(String(entry.moduleId)) || new Set();
+            const allowed = editorPermissions.get(module.code) || [];
+            if (entry.permissions.some((permission) => !had.has(permission) && !allowed.includes(permission))) {
+                refused.push(module.moduleName);
+            }
+        });
+        if (refused.length === 0) return null;
+        return common.returnResult(false, 403, `You can only give permissions you have yourself. Not allowed in: ${refused.join(', ')}.`);
+    } catch (err) {
+        throw err;
+    }
+};
+
 // A role's stored modules, readable: code, name, permissions, and whether the
 // module is still available to this vendor (an expired / revoked one is kept
 // but ignored). Modules no longer in the catalogue at all are left out.
 const describeModules = (storedModules, moduleIndex) => {
     try {
-        const assignableIds = assignableModuleIds(moduleIndex);
+        const assignableIds = moduleIndex.assignableIds;
         return (storedModules || [])
             .map((entry) => {
                 const module = moduleIndex.modulesById.get(String(entry.moduleId));
@@ -210,7 +213,7 @@ const findLiveRole = async (vendorId, id, projection = PROJECTION) => {
 // How many live users have this role.
 const countRoleUsers = async (vendorId, roleId) => {
     try {
-        return await User.countDocuments({ vendorId, roleId, status: { $in: LIVE_STATUSES } });
+        return await User.countDocuments({ vendorId, 'roles.roleId': roleId, status: { $in: LIVE_STATUSES } });
     } catch (err) {
         throw err;
     }
@@ -300,10 +303,10 @@ const fetchRoleUsers = async (vendorId, companyMasterData, websiteMasterData, id
         const role = await findLiveRole(vendorId, id, { _id: 1, roleName: 1, modules: 1 });
         if (!role) return common.returnResult(false, 404, 'Role not found.');
 
-        const filter = { vendorId, roleId: role._id, status: { $in: LIVE_STATUSES } };
+        const filter = { vendorId, 'roles.roleId': role._id, status: { $in: LIVE_STATUSES } };
         const [userCount, users, moduleIndex] = await Promise.all([
             User.countDocuments(filter),
-            User.find(filter, { _id: 0, name: 1, username: 1 }).sort({ name: 1 }).limit(ROLE_USERS_PREVIEW_LIMIT).lean(),
+            User.find(filter, { _id: 0, name: 1 }).sort({ name: 1 }).limit(ROLE_USERS_PREVIEW_LIMIT).lean(),
             loadModuleIndex(companyMasterData, websiteMasterData)
         ]);
         if (moduleIndex.error) return moduleIndex.error;
@@ -323,13 +326,16 @@ const fetchRoleUsers = async (vendorId, companyMasterData, websiteMasterData, id
  * New active role. The limit and the name check run under the role list
  * lock, so simultaneous creates cannot pass the limit.
  */
-const createRole = async (vendorId, companyMasterData, websiteMasterData, { roleName, description, modules }, userId) => {
+const createRole = async (vendorId, companyMasterData, websiteMasterData, { roleName, description, modules }, userId, editorPermissions = null) => {
     try {
         const moduleIndex = await loadModuleIndex(companyMasterData, websiteMasterData);
         if (moduleIndex.error) return moduleIndex.error;
 
         const resolved = resolveRequestedModules(modules, moduleIndex.assignableByCode);
         if (resolved.error) return resolved.error;
+
+        const refused = checkGrantable(resolved.modules, [], editorPermissions, moduleIndex);
+        if (refused) return refused;
 
         const limit = resolveLimit(companyMasterData);
         const roleNameKey = toNameKey(roleName);
@@ -380,7 +386,7 @@ const createRole = async (vendorId, companyMasterData, websiteMasterData, { role
  * revoked) cannot be edited and is kept exactly as it was.
  * meta.affectedUsers - users of a role just made inactive (they lose access).
  */
-const updateRole = async (vendorId, companyMasterData, websiteMasterData, id, { roleName, description, modules, status }, userId) => {
+const updateRole = async (vendorId, companyMasterData, websiteMasterData, id, { roleName, description, modules, status }, userId, editorPermissions = null) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid role id.');
 
@@ -393,13 +399,20 @@ const updateRole = async (vendorId, companyMasterData, websiteMasterData, id, { 
 
         // Unavailable modules: kept as stored, and a request entry for one of
         // them is ignored (the form shows them read-only and may send them back).
-        const assignableIds = assignableModuleIds(moduleIndex);
+        const assignableIds = moduleIndex.assignableIds;
         const keptModules = (current.modules || []).filter((entry) => !assignableIds.has(String(entry.moduleId)));
         const keptCodes = new Set(keptModules.map((entry) => moduleIndex.modulesById.get(String(entry.moduleId))?.code).filter(Boolean));
         const requested = modules.filter((entry) => !keptCodes.has(entry.moduleCode));
 
         const resolved = resolveRequestedModules(requested, moduleIndex.assignableByCode);
         if (resolved.error) return resolved.error;
+
+        // Only an active role gives access - an inactive one grants nothing
+        // until it is switched on (which is checked then).
+        if (status === 'A') {
+            const refused = checkGrantable(resolved.modules, current.status === 'A' ? current.modules || [] : [], editorPermissions, moduleIndex);
+            if (refused) return refused;
+        }
 
         const roleNameKey = toNameKey(roleName);
         if (await Role.exists({ vendorId, roleNameKey, _id: { $ne: id } })) {
@@ -441,7 +454,7 @@ const updateRole = async (vendorId, companyMasterData, websiteMasterData, id, { 
 
 /**
  * Soft delete. The name is freed, and the role is taken off its users
- * (roleId = null) - they lose access to its modules.
+ * (removed from User.roles) - they lose access to its modules.
  * meta.affectedUsers - how many users had it.
  */
 const deleteRole = async (vendorId, id, userId) => {
@@ -456,8 +469,8 @@ const deleteRole = async (vendorId, id, userId) => {
         if (!deleted) return common.returnResult(false, 404, 'Role not found.');
 
         const unassigned = await User.updateMany(
-            { vendorId, roleId: deleted._id, status: { $in: LIVE_STATUSES } },
-            { $set: { roleId: null, updatedBy: userId || null } }
+            { vendorId, 'roles.roleId': deleted._id, status: { $in: LIVE_STATUSES } },
+            { $pull: { roles: { roleId: deleted._id } }, $set: { updatedBy: userId || null } }
         );
         const affectedUsers = unassigned.modifiedCount;
         const message = affectedUsers > 0

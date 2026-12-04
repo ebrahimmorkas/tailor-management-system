@@ -4,6 +4,7 @@ import authenticate from '../middlewares/authenticate.js';
 import authorize from '../middlewares/authorize.js';
 import checkModuleAssigned from '../middlewares/checkModuleAssigned.js';
 import checkFeatureAccess from '../middlewares/checkFeatureAccess.js';
+import checkPermission from '../middlewares/checkPermission.js';
 import validate from '../middlewares/validate.js';
 import storageUpload from '../middlewares/storageUpload.js';
 import { IMAGE_CONFIG } from '../services/makkhiMasterService.js';
@@ -17,12 +18,18 @@ import {
     listMakkhisQuerySchema
 } from '../middlewares/validations/makkhiMasterValidations.js';
 
-// Every route: logged-in owner + MAKKHI_MASTER module assigned.
-//   read  - WebsiteMaster flag on (CompanyMaster flag may be off: read-only vendor)
-//   write - WebsiteMaster AND CompanyMaster flag on
-const base = [authenticate, authorize('owner'), checkModuleAssigned('MAKKHI_MASTER')];
-const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read')];
-const write = [...base, checkFeatureAccess(FEATURE_FLAG, 'write')];
+// Every route: logged-in owner or staff + MAKKHI_MASTER module assigned.
+//   read  - WebsiteMaster flag on (CompanyMaster flag may be off: read-only
+//           vendor) + the user's 'view' permission
+//   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
+//           for that operation (the owner has every permission)
+// A position (precedence) in create / update is only taken from a user who
+// may reorder - for anyone else the record goes last / keeps its place.
+const MODULE = 'MAKKHI_MASTER';
+const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
+const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
+const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
+const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(makkhiIdParamSchema, 'params');
 // The images, sent with the form (multipart/form-data): up to this vendor's
 // CompanyMaster.numberOfImagesAllowedInMakkhi files in "images". After
@@ -40,11 +47,11 @@ router.get('/get-makkhis', ...read, validate(listMakkhisQuerySchema, 'query'), m
 router.get('/get-makkhi-usage', ...read, makkhiMasterController.getMakkhiUsage);
 router.get('/get-makkhi/:id', ...read, idParam, makkhiMasterController.getMakkhiById);
 
-router.post('/create-makkhi', ...write, images, validate(createMakkhiSchema, 'body'), makkhiMasterController.createMakkhi);
-router.put('/update-makkhi/:id', ...write, idParam, images, validate(updateMakkhiSchema, 'body'), makkhiMasterController.updateMakkhi);
-router.patch('/move-makkhi/:id', ...write, idParam, validate(moveBodySchema, 'body'), makkhiMasterController.moveMakkhi);
-router.patch('/activate-makkhi/:id', ...write, idParam, makkhiMasterController.activateMakkhi);
-router.patch('/deactivate-makkhi/:id', ...write, idParam, makkhiMasterController.deactivateMakkhi);
-router.delete('/delete-makkhi/:id', ...write, idParam, makkhiMasterController.deleteMakkhi);
+router.post('/create-makkhi', ...write('create'), images, positionNeedsReorder, validate(createMakkhiSchema, 'body'), makkhiMasterController.createMakkhi);
+router.put('/update-makkhi/:id', ...write('edit'), idParam, images, positionNeedsReorder, validate(updateMakkhiSchema, 'body'), makkhiMasterController.updateMakkhi);
+router.patch('/move-makkhi/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), makkhiMasterController.moveMakkhi);
+router.patch('/activate-makkhi/:id', ...write('changeStatus'), idParam, makkhiMasterController.activateMakkhi);
+router.patch('/deactivate-makkhi/:id', ...write('changeStatus'), idParam, makkhiMasterController.deactivateMakkhi);
+router.delete('/delete-makkhi/:id', ...write('delete'), idParam, makkhiMasterController.deleteMakkhi);
 
 export default router;

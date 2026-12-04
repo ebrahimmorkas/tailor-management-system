@@ -3,13 +3,7 @@ import { apiRequest } from '../../../../utils/apiClient';
 const BASE = '/auth';
 
 /**
- * @param {Object} data - { name, username, email, phone_no, whatsapp_no, password }
- */
-export const register = (data) =>
-  apiRequest(`${BASE}/register`, { method: 'POST', body: data, auth: false });
-
-/**
- * @param {string} identifier - username, email, or phone number
+ * @param {string} identifier - email or phone number
  * @param {string} password
  * @returns {Promise<{ user: Object, accessToken: string }>}
  */
@@ -27,7 +21,6 @@ export const logout = () => apiRequest(`${BASE}/logout`, { method: 'POST', auth:
 export const logoutAll = () => apiRequest(`${BASE}/logout-all`, { method: 'POST', auth: false });
 
 export default {
-  register,
   login,
   refreshToken,
   logout,

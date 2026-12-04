@@ -15,9 +15,11 @@ export const MEASUREMENT_NAME_MAX_LENGTH = 100;
  * @param {Object|null} props.measurement - the one being edited, or null to create
  * @param {number} props.total - measurements in the list now (for the position hint)
  * @param {(values: { name: string, precedence: string }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const MeasurementFormModal = ({ isOpen, measurement, total, onSubmit, onClose }) => {
+const MeasurementFormModal = ({ isOpen, measurement, total, canSetPosition = true, onSubmit, onClose }) => {
   const [name, setName] = useState(measurement?.name || '');
   const [precedence, setPrecedence] = useState(measurement ? String(measurement.precedence ?? '') : '');
   const [error, setError] = useState('');
@@ -90,17 +92,19 @@ const MeasurementFormModal = ({ isOpen, measurement, total, onSubmit, onClose })
             if (error) setError('');
           }}
         />
-        <PrecedenceInput
-          id="measurement-precedence"
-          value={precedence}
-          isEdit={isEdit}
-          total={total}
-          error={positionError}
-          onChange={(value) => {
-            setPrecedence(value);
-            if (positionError) setPositionError('');
-          }}
-        />
+        {canSetPosition && (
+          <PrecedenceInput
+            id="measurement-precedence"
+            value={precedence}
+            isEdit={isEdit}
+            total={total}
+            error={positionError}
+            onChange={(value) => {
+              setPrecedence(value);
+              if (positionError) setPositionError('');
+            }}
+          />
+        )}
       </form>
     </Modal>
   );

@@ -11,8 +11,9 @@ import {
 } from '../../../../utils/apiClient';
 import { useToast } from '../../../../components/common/Toast';
 
-// Who may use /admin.
-const ADMIN_PANEL_ROLES = ['owner'];
+// Who may use /admin: the vendor's owner and the staff users they create
+// (what a staff user can open is decided by their permissions).
+const ADMIN_PANEL_ROLES = ['owner', 'staff'];
 
 /**
  * Owns the admin session: current user, login/logout, and a silent refresh on

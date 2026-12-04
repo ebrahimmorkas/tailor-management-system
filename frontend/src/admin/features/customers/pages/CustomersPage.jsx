@@ -12,6 +12,7 @@ import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import { useToast } from '../../../../components/common/Toast';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const SORT_OPTIONS = [
@@ -54,6 +55,7 @@ const labelOf = (row) => row.name || `Bill ${row.billNumber}`;
  * config.displayITSNumberField is on.
  */
 const CustomersPage = () => {
+  const access = useModuleAccess('CUSTOMERS');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -130,6 +132,11 @@ const CustomersPage = () => {
 
   const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination, config } = data;
+  // canWrite: the vendor may write at all; access: what this user may do.
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canChangeStatus = canWrite && access.can('changeStatus');
+  const canDelete = canWrite && access.can('delete');
   const showIts = !!config?.displayITSNumberField;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
 
@@ -193,26 +200,24 @@ const CustomersPage = () => {
     { key: 'createdAt', label: 'Created', width: '120px', render: (row) => formatZonedDate(row.createdAt) },
   ];
 
-  const actions = canWrite
-    ? [
-        { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, customer: row }), disabled: (row) => busyId === row._id },
-        {
-          label: 'Deactivate',
-          variant: 'ghost',
-          show: (row) => row.status === 'A',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, customersApi.deactivateCustomer, `"${labelOf(row)}" marked inactive.`),
-        },
-        {
-          label: 'Activate',
-          variant: 'ghost',
-          show: (row) => row.status === 'I',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, customersApi.activateCustomer, `"${labelOf(row)}" marked active.`),
-        },
-        { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
-      ]
-    : [];
+  const actions = [
+    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, customer: row }), disabled: (row) => busyId === row._id },
+    canChangeStatus && {
+      label: 'Deactivate',
+      variant: 'ghost',
+      show: (row) => row.status === 'A',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, customersApi.deactivateCustomer, `"${labelOf(row)}" marked inactive.`),
+    },
+    canChangeStatus && {
+      label: 'Activate',
+      variant: 'ghost',
+      show: (row) => row.status === 'I',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, customersApi.activateCustomer, `"${labelOf(row)}" marked active.`),
+    },
+    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
+  ].filter(Boolean);
 
   const searchPlaceholder = `Search by name, phone, WhatsApp, email${showIts ? ', ITS' : ''} or bill no…`;
 
@@ -223,7 +228,7 @@ const CustomersPage = () => {
           <h1 className="text-xl font-semibold text-gray-900">Customers</h1>
           <p className="text-sm text-gray-500">Your customers and their bill numbers.</p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <Button
             onClick={() => setFormState({ open: true, customer: null })}
             disabled={!!limitReached || !config}
@@ -298,7 +303,7 @@ const CustomersPage = () => {
               <EmptyState
                 size="sm"
                 title={hasActiveFilters ? 'No customers match your filters' : 'No customers yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canWrite ? 'Add your first customer.' : ''}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first customer.' : ''}
               />
             )}
             caption="Customers"

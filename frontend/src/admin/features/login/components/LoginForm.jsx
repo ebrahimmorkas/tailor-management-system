@@ -22,7 +22,7 @@ const LoginForm = ({
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
 
-  const identifierValidations = [required('Enter your username, email or phone number')];
+  const identifierValidations = [required('Enter your email or phone number')];
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -71,7 +71,7 @@ const LoginForm = ({
               type="text"
               name="identifier"
               id="login-identifier"
-              placeholder="Username, email or phone"
+              placeholder="Email or phone number"
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}

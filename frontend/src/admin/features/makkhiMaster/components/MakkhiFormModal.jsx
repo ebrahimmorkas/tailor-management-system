@@ -32,9 +32,11 @@ const sameImages = (items, saved) => items.length === (saved || []).length
  * @param {number} props.total - records in the list now (for the position hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
  * @param {(values: { name, code, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const MakkhiFormModal = ({ makkhi, total, imageRules, onSubmit, onClose }) => {
+const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onSubmit, onClose }) => {
   const isEdit = !!makkhi;
   const [name, setName] = useState(makkhi?.name || '');
   const [code, setCode] = useState(makkhi?.code || '');
@@ -196,17 +198,19 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, onSubmit, onClose }) => {
             clearError('images');
           }}
         />
-        <PrecedenceInput
-          id="makkhi-precedence"
-          value={precedence}
-          isEdit={isEdit}
-          total={total}
-          error={errors.precedence}
-          onChange={(value) => {
-            setPrecedence(value);
-            clearError('precedence');
-          }}
-        />
+        {canSetPosition && (
+          <PrecedenceInput
+            id="makkhi-precedence"
+            value={precedence}
+            isEdit={isEdit}
+            total={total}
+            error={errors.precedence}
+            onChange={(value) => {
+              setPrecedence(value);
+              clearError('precedence');
+            }}
+          />
+        )}
       </form>
     </Modal>
   );

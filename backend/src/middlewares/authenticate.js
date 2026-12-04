@@ -12,7 +12,9 @@ const isForeignVendor = (user, req) =>
 const toRequestUser = (user) => ({ _id: user._id, role: user.role, vendorId: user.vendorId });
 
 // Requires a valid access token (Authorization: Bearer <token>) and sets
-// req.user = { _id, role, vendorId }. Must run after vendorDetection.
+// req.user = { _id, role, vendorId }, plus req.authUser = the whole user
+// record (no password) - checkPermission works a staff user's access out
+// from it without reading the user again. Must run after vendorDetection.
 const authenticate = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
@@ -46,6 +48,7 @@ const authenticate = async (req, res, next) => {
       return common.sendError(res, 403, 'You do not have access to this store.');
 
     req.user = toRequestUser(user);
+    req.authUser = user;
 
     next();
   } catch (error) {

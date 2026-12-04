@@ -72,13 +72,21 @@ const isAssignmentActive = (assignment, now = new Date()) => {
 // never gated by these checks. A module mapped to a list needs every one of
 // those flags on.
 const MODULE_FEATURE_FLAG = {
-    ADD_USER: 'isAdminAddingUserFeatureAllowed',
+    ADD_CUSTOMER: 'isAdminAddingCustomersFeatureAllowed',
     MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
     CUSTOMERS: 'isCustomersModuleFeatureOn',
     TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn',
     ROLE_MASTER: 'isRoleMasterFeatureOn',
     EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
     MAKKHI_MASTER: 'isMakkhiMasterFeatureOn'
+};
+
+// Flags that gate only WRITING in a module - reading it never depends on
+// them (the module stays visible and readable when they are off). Users:
+// staff users can always be listed, but created / changed only while Role
+// Master is on (without roles, users make no sense).
+const MODULE_WRITE_FLAG = {
+    USERS: 'isRoleMasterFeatureOn'
 };
 
 const getModuleFeatureFlags = (moduleCode) => {
@@ -89,10 +97,11 @@ const getModuleFeatureFlags = (moduleCode) => {
     }
 };
 
-// Fully usable (read AND write): flag on in BOTH masters.
+// Fully usable (read AND write): flag on in BOTH masters (feature flags and
+// write-only flags alike).
 const isModuleFeatureEnabled = (moduleCode, websiteMasterData, companyMasterData) => {
     try {
-        return getModuleFeatureFlags(moduleCode)
+        return [...getModuleFeatureFlags(moduleCode), ...[].concat(MODULE_WRITE_FLAG[moduleCode] || [])]
             .every((flag) => !!(websiteMasterData?.[flag] && companyMasterData?.[flag]));
     } catch (err) {
         throw err;
@@ -136,21 +145,73 @@ const fetchVisibleModulesForVendor = async (companyMasterData, websiteMasterData
     }
 };
 
-// What the admin frontend uses to decide which sidebar sections to show.
-// readOnly = shown, but this vendor's own feature flag is off (no writes).
-const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterData) => {
+/**
+ * Everything needed to read or write module permissions (roles, users), from
+ * the cached module catalogue + this vendor's masters (no extra database
+ * reads):
+ *   modulesById      - every active catalogue module, by id string
+ *   assignableByCode - modules permissions can be given in right now:
+ *                      actively assigned to the vendor, switched on
+ *                      platform-wide and with at least one
+ *                      availablePermission (not Dashboard)
+ *   assignableIds    - Set of the assignable modules' id strings
+ * @returns {{ modulesById, assignableByCode, assignableIds } | { error }}
+ */
+const fetchModuleIndex = async (companyMasterData, websiteMasterData) => {
+    try {
+        const [allResult, visibleResult] = await Promise.all([
+            fetchAllActiveModules(),
+            fetchVisibleModulesForVendor(companyMasterData, websiteMasterData)
+        ]);
+        if (!allResult.isSuccess) return { error: allResult };
+        if (!visibleResult.isSuccess) return { error: visibleResult };
+
+        const modulesById = new Map(allResult.meta.modules.map((module) => [String(module._id), module]));
+        const assignable = visibleResult.meta.modules.filter((module) => (module.availablePermissions || []).length > 0);
+        return {
+            modulesById,
+            assignableByCode: new Map(assignable.map((module) => [module.code, module])),
+            assignableIds: new Set(assignable.map((module) => String(module._id)))
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// What the admin frontend uses to decide which sidebar sections to show,
+// and which actions to offer in each.
+//   readOnly    - shown, but this vendor's own feature flag is off (no writes)
+//   permissions - what the signed-in user may do in it: everything the
+//                 module offers for the owner; for staff, their effective
+//                 permissions (userAccessService) - a module they have none
+//                 in is left out. Modules without availablePermissions
+//                 (Dashboard) are shown to everyone.
+// @param {Map<string, string[]>|null} staffPermissions - null for the owner
+const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterData, staffPermissions = null) => {
     try {
         const result = await fetchVisibleModulesForVendor(companyMasterData, websiteMasterData);
         if (!result.isSuccess) {
             return result;
         }
 
-        const modules = result.meta.modules.map((module) => ({
-            code: module.code,
-            moduleName: module.moduleName,
-            precedence: module.precedence,
-            readOnly: !isModuleFeatureEnabled(module.code, websiteMasterData, companyMasterData)
-        }));
+        const modules = result.meta.modules
+            .map((module) => {
+                const offered = module.availablePermissions || [];
+                const permissions = staffPermissions && offered.length > 0
+                    ? (staffPermissions.get(module.code) || [])
+                    : offered;
+                return {
+                    code: module.code,
+                    moduleName: module.moduleName,
+                    precedence: module.precedence,
+                    readOnly: !isModuleFeatureEnabled(module.code, websiteMasterData, companyMasterData),
+                    permissions,
+                    // Shown with no permissions at all (Dashboard).
+                    isOpenToAll: offered.length === 0
+                };
+            })
+            .filter((module) => module.isOpenToAll || module.permissions.length > 0)
+            .map(({ isOpenToAll, ...module }) => module);
 
         return common.returnResult(true, 200, 'Assigned modules fetched successfully', { modules });
     } catch (err) {
@@ -164,9 +225,11 @@ export default {
     fetchModuleByCode,
     isAssignmentActive,
     MODULE_FEATURE_FLAG,
+    MODULE_WRITE_FLAG,
     getModuleFeatureFlags,
     isModuleFeatureEnabled,
     isModuleVisible,
     fetchVisibleModulesForVendor,
+    fetchModuleIndex,
     fetchAssignedModulesForVendor
 };

@@ -9,9 +9,10 @@
     "seed:website-master": "node seeds/seedWebsiteMaster.js",
     "seed:modules": "node seeds/seedModuleMaster.js",
     "seed:vendor": "node seeds/seedVendor.js",
-    "seed:dev": "npm run seed:website-master && npm run seed:modules && npm run seed:vendor -- --domain=localhost --name=\"Demo Tailors\" && npm run migrate:precedence",
+    "seed:dev": "npm run seed:website-master && npm run migrate:users-module && npm run seed:modules && npm run seed:vendor -- --domain=localhost --name=\"Demo Tailors\" && npm run migrate:precedence",
     "seed:user": "node seeds/seedUser.js",
     "migrate:precedence": "node migrations/backfillPrecedence.js",
+    "migrate:users-module": "node migrations/migrateUsersModule.js",
     "storage:credentials": "node scripts/manageVendorStorageCredentials.js"
   },
   "keywords": [],

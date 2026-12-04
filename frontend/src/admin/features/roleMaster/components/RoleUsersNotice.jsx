@@ -4,7 +4,7 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
  * "These users have this role and will lose access to its modules" - shown
  * before a role is deactivated or deleted. Nothing is blocked; it only informs.
  *
- * @param {{ userCount: number, users: Array<{ name, username }>, modules: string[] }|null} props.info
+ * @param {{ userCount: number, users: Array<{ name }>, modules: string[] }|null} props.info
  * @param {boolean} props.loading
  * @param {string} props.error - the lookup failed (the action can still go ahead)
  */
@@ -34,7 +34,7 @@ const RoleUsersNotice = ({ info, loading, error }) => {
         {info.modules.length > 0 && <span className="font-medium"> {info.modules.join(', ')}.</span>}
       </p>
       <p className="text-yellow-800">
-        {info.users.map((user) => user.name || user.username).join(', ')}
+        {info.users.map((user) => user.name).join(', ')}
         {more > 0 && ` and ${more} more`}
       </p>
     </div>

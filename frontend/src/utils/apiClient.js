@@ -98,9 +98,9 @@ const reportStoreUnavailable = (payload) => {
 };
 
 // Endpoints that must never trigger a refresh-and-retry: refreshing on a failed
-// login/register makes no sense (there's no session yet), and retrying the
+// login makes no sense (there's no session yet), and retrying the
 // refresh call itself on its own 401 would loop forever.
-const AUTH_EXEMPT_PATHS = ['/auth/login', '/auth/register', '/auth/refresh-token', '/auth/logout'];
+const AUTH_EXEMPT_PATHS = ['/auth/login', '/auth/refresh-token', '/auth/logout'];
 
 // Notified when a refresh attempt fails, i.e. the session is truly over.
 // AuthContext subscribes to this to clear its user state and show the login screen.

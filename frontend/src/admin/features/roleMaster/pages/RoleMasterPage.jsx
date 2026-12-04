@@ -15,6 +15,7 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import { useToast } from '../../../../components/common/Toast';
 import { formatZonedDate } from '../../../../utils/zonedDate';
+import { useModuleAccess, useModuleAccessState } from '../../../modules/hooks/useModuleAccess';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'newest', fromDate: null, toDate: null };
@@ -31,10 +32,14 @@ const CLOSED_FORM = { open: false, role: null, readOnly: false };
  * pagination), usage against the plan limit, add / edit (incl. active /
  * inactive) / delete. Deactivating or deleting tells who loses access but
  * never blocks. Write actions are hidden when the backend reports
- * canWrite: false (vendor's feature switched off - read only).
+ * canWrite: false (vendor's feature switched off - read only) or the user
+ * lacks the permission; a staff user can only put in a role the permissions
+ * they hold themselves.
  */
 const RoleMasterPage = () => {
   const toast = useToast();
+  const access = useModuleAccess('ROLE_MASTER');
+  const { can: userCan, isOwner } = useModuleAccessState();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(1);
@@ -128,6 +133,11 @@ const RoleMasterPage = () => {
 
   const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination } = data;
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canDelete = canWrite && access.can('delete');
+  // A staff user may only give the permissions they hold.
+  const canGrant = isOwner ? undefined : userCan;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
 
   const handleSave = async (values) => {
@@ -220,12 +230,12 @@ const RoleMasterPage = () => {
     { key: 'updatedAt', label: 'Updated', width: '140px', render: (row) => formatZonedDate(row.updatedAt) },
   ];
 
-  const actions = canWrite
-    ? [
-        { label: 'Edit', variant: 'secondary', onClick: (row) => openForm(row) },
-        { label: 'Delete', variant: 'danger', onClick: (row) => askDelete(row) },
-      ]
-    : [{ label: 'View', variant: 'secondary', onClick: (row) => openForm(row, true) }];
+  const actions = [
+    canEdit
+      ? { label: 'Edit', variant: 'secondary', onClick: (row) => openForm(row) }
+      : { label: 'View', variant: 'secondary', onClick: (row) => openForm(row, true) },
+    ...(canDelete ? [{ label: 'Delete', variant: 'danger', onClick: (row) => askDelete(row) }] : []),
+  ];
 
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
@@ -234,7 +244,7 @@ const RoleMasterPage = () => {
           <h1 className="text-xl font-semibold text-gray-900">Role Master</h1>
           <p className="text-sm text-gray-500">Roles decide which modules your users can use, and what they can do in them.</p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <Button
             onClick={() => openForm(null)}
             disabled={!!limitReached}
@@ -308,7 +318,7 @@ const RoleMasterPage = () => {
               <EmptyState
                 size="sm"
                 title={hasActiveFilters ? 'No roles match your filters' : 'No roles yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canWrite ? 'Add your first role, e.g. "Cutter" with access to Measurement Master.' : ''}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first role, e.g. "Cutter" with access to Measurement Master.' : ''}
               />
             )}
             caption="Roles"
@@ -341,6 +351,7 @@ const RoleMasterPage = () => {
           key={formState.role?._id || 'new'}
           role={formState.role}
           readOnly={formState.readOnly}
+          canGrant={canGrant}
           assignableModules={assignableModules}
           modulesError={modulesError}
           onSubmit={handleSave}

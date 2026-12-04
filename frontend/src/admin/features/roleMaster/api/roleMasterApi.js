@@ -26,7 +26,7 @@ export const getAssignableModules = (signal) => apiRequest(`${BASE}/get-assignab
 
 /**
  * Who loses access if the role is deactivated / deleted.
- * @returns {Promise<{ roleName, userCount, users: Array<{ name, username }>, modules: string[] }>}
+ * @returns {Promise<{ roleName, userCount, users: Array<{ name }>, modules: string[] }>}
  */
 export const getRoleUsers = (roleId) => apiRequest(`${BASE}/get-role-users/${id(roleId)}`);
 

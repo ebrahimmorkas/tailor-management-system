@@ -1,4 +1,5 @@
 import roleMasterService from '../services/roleMasterService.js';
+import userAccessService from '../services/userAccessService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
@@ -109,7 +110,9 @@ const getRoleUsers = async (req, res) => {
 
 const createRole = async (req, res) => {
     try {
-        const result = await roleMasterService.createRole(req.vendorId, req.companyMasterData, req.websiteMasterData, req.body, req.user._id);
+        // A staff user may only give permissions they hold (null = owner).
+        const editorPermissions = await userAccessService.getRequestPermissions(req);
+        const result = await roleMasterService.createRole(req.vendorId, req.companyMasterData, req.websiteMasterData, req.body, req.user._id, editorPermissions);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -125,7 +128,8 @@ const updateRole = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid role id.');
         }
-        const result = await roleMasterService.updateRole(req.vendorId, req.companyMasterData, req.websiteMasterData, id, req.body, req.user._id);
+        const editorPermissions = await userAccessService.getRequestPermissions(req);
+        const result = await roleMasterService.updateRole(req.vendorId, req.companyMasterData, req.websiteMasterData, id, req.body, req.user._id, editorPermissions);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

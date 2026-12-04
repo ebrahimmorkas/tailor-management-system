@@ -17,7 +17,7 @@ import { runSeed, getArg } from './seedUtils.js';
 //
 // Safe to re-run: matched by domain, updated in place (its _id never changes);
 // existing module assignments are left alone, new modules are added.
-const UNLIMITED = null; // numberOfUsersAllowed: null = no limit
+const UNLIMITED = null; // number...Allowed: null = no limit
 
 runSeed('seedVendor', async () => {
     const domain = getArg('domain', process.env.SEED_VENDOR_DOMAIN || 'localhost').toLowerCase();
@@ -43,10 +43,12 @@ runSeed('seedVendor', async () => {
                 isMobileVerificationFeatureOn: true,
                 isPDFDownloadableFeatureOn: true,
                 fileUploadSize: 10,
-                numberOfUsersAllowed: UNLIMITED,
+                numberOfUsersAllowed: 5,
+                numberOfSubModulesAllowedToAssigned: 5,
+                numberOfSubModulesAllowedToAssignedAtOneTime: 5,
                 isForgotPasswordFunctionalityOn: true,
                 isPasswordChangeFeatureByAdminAllowed: true,
-                isAdminAddingUserFeatureAllowed: true,
+                isAdminAddingCustomersFeatureAllowed: true,
                 isMeasurementMasterFeatureOn: true,
                 numberOfMeasurementsAllowed: 10,
                 isCustomersModuleFeatureOn: true,

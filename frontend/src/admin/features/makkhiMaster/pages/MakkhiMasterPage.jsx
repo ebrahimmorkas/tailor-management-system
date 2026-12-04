@@ -14,6 +14,7 @@ import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
 import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
 import { useToast } from '../../../../components/common/Toast';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const SORT_OPTIONS = [
@@ -49,6 +50,7 @@ const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.ge
  * backend reports canWrite: false (vendor's feature switched off - read only).
  */
 const MakkhiMasterPage = () => {
+  const access = useModuleAccess('MAKKHI_MASTER');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -128,7 +130,13 @@ const MakkhiMasterPage = () => {
   const { usage, canWrite, pagination } = data;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   // Arrows only when the vendor sees the true order: every row, in precedence order.
-  const canReorder = canWrite && filters.sortBy === 'precedence' && !hasActiveFilters;
+  // canWrite: the vendor may write at all; access: what this user may do.
+  const canCreate = canWrite && access.can('create');
+  const canEdit = canWrite && access.can('edit');
+  const canChangeStatus = canWrite && access.can('changeStatus');
+  const canDelete = canWrite && access.can('delete');
+  const mayReorder = canWrite && access.can('reorder');
+  const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
   const handleSave = async (values, onProgress) => {
     try {
@@ -231,26 +239,24 @@ const MakkhiMasterPage = () => {
     });
   }
 
-  const actions = canWrite
-    ? [
-        { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, makkhi: row }), disabled: (row) => busyId === row._id },
-        {
-          label: 'Deactivate',
-          variant: 'ghost',
-          show: (row) => row.status === 'A',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, makkhiApi.deactivateMakkhi, `"${row.name}" marked inactive.`),
-        },
-        {
-          label: 'Activate',
-          variant: 'ghost',
-          show: (row) => row.status === 'I',
-          disabled: (row) => busyId === row._id,
-          onClick: (row) => runRowAction(row, makkhiApi.activateMakkhi, `"${row.name}" marked active.`),
-        },
-        { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
-      ]
-    : [];
+  const actions = [
+    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, makkhi: row }), disabled: (row) => busyId === row._id },
+    canChangeStatus && {
+      label: 'Deactivate',
+      variant: 'ghost',
+      show: (row) => row.status === 'A',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, makkhiApi.deactivateMakkhi, `"${row.name}" marked inactive.`),
+    },
+    canChangeStatus && {
+      label: 'Activate',
+      variant: 'ghost',
+      show: (row) => row.status === 'I',
+      disabled: (row) => busyId === row._id,
+      onClick: (row) => runRowAction(row, makkhiApi.activateMakkhi, `"${row.name}" marked active.`),
+    },
+    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => setPendingDelete(row), disabled: (row) => busyId === row._id },
+  ].filter(Boolean);
 
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
@@ -259,7 +265,7 @@ const MakkhiMasterPage = () => {
           <h1 className="text-xl font-semibold text-gray-900">Makkhi Master</h1>
           <p className="text-sm text-gray-500">The makkhi designs you offer.</p>
         </div>
-        {canWrite && (
+        {canCreate && (
           <Button
             onClick={() => setFormState({ open: true, makkhi: null })}
             disabled={!!limitReached}
@@ -312,7 +318,7 @@ const MakkhiMasterPage = () => {
             </Button>
           </div>
         </div>
-        {canWrite && !canReorder && (
+        {mayReorder && !canReorder && (
           <p className="text-xs text-gray-500">To move makkhi up or down, sort by “Your order” and clear the filters.</p>
         )}
       </div>
@@ -336,7 +342,7 @@ const MakkhiMasterPage = () => {
               <EmptyState
                 size="sm"
                 title={hasActiveFilters ? 'No makkhi matches your filters' : 'No makkhi yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canWrite ? 'Add your first makkhi design.' : ''}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first makkhi design.' : ''}
               />
             )}
             caption="Makkhi"
@@ -366,6 +372,7 @@ const MakkhiMasterPage = () => {
 
       {formState.open && (
         <MakkhiFormModal
+          canSetPosition={mayReorder}
           key={formState.makkhi?._id || 'new'}
           makkhi={formState.makkhi}
           total={usage?.used ?? 0}

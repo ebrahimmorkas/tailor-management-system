@@ -1,4 +1,5 @@
 import moduleMasterService from '../services/moduleMasterService.js';
+import userAccessService from '../services/userAccessService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
@@ -32,15 +33,23 @@ const getAllModulesAdmin = async (req, res) => {
     }
 };
 
-// Currently-active modules for the logged-in admin's own vendor - what the
-// frontend sidebar uses to decide which sections to show/hide.
+// Currently-active modules for the logged-in user's own vendor - what the
+// frontend sidebar uses to decide which sections to show/hide - with what
+// the user may do in each. hasAccess false = a staff user with no permission
+// anywhere (the frontend shows the No Access page).
 const getMyAssignedModules = async (req, res) => {
     try {
-        const result = await moduleMasterService.fetchAssignedModulesForVendor(req.companyMasterData, req.websiteMasterData);
+        const staffPermissions = await userAccessService.getRequestPermissions(req);
+        const result = await moduleMasterService.fetchAssignedModulesForVendor(req.companyMasterData, req.websiteMasterData, staffPermissions);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        return common.sendSuccess(res, result.statusCode, result.message, result.meta.modules);
+        const { modules } = result.meta;
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            modules,
+            isOwner: staffPermissions === null,
+            hasAccess: staffPermissions === null || modules.some((module) => module.permissions.length > 0)
+        });
     } catch (error) {
         logger.logException('moduleMasterController: getMyAssignedModules - Exception while fetching assigned modules', { error });
     }

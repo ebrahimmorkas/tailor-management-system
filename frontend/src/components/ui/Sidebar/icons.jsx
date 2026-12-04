@@ -258,3 +258,14 @@ export const MakkhiIcon = (props) => (
     <path d="M13.5 12c2.25-1.5 4.5-1.5 6.75 0-2.25 1.5-4.5 1.5-6.75 0z" />
   </svg>
 );
+
+// Three connected steps (the order flow between shops).
+export const FlowIcon = (props) => (
+  <svg {...base} {...props}>
+    <rect x="3" y="3.75" width="6" height="4.5" rx="1" />
+    <rect x="15" y="9.75" width="6" height="4.5" rx="1" />
+    <rect x="3" y="15.75" width="6" height="4.5" rx="1" />
+    <path d="M9 6h3.75a1.5 1.5 0 011.5 1.5V12H15" />
+    <path d="M15 12h-.75v4.5a1.5 1.5 0 01-1.5 1.5H9" />
+  </svg>
+);

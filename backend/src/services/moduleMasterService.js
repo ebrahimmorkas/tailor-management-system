@@ -78,7 +78,8 @@ const MODULE_FEATURE_FLAG = {
     TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn',
     ROLE_MASTER: 'isRoleMasterFeatureOn',
     EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
-    MAKKHI_MASTER: 'isMakkhiMasterFeatureOn'
+    MAKKHI_MASTER: 'isMakkhiMasterFeatureOn',
+    FLOW_MASTER: 'isFlowMasterFeatureOn'
 };
 
 // Flags that gate only WRITING in a module - reading it never depends on

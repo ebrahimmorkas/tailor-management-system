@@ -17,6 +17,7 @@ import RoleMasterPage from './features/roleMaster/pages/RoleMasterPage';
 import UsersPage from './features/users/pages/UsersPage';
 import EmbroideryMasterPage from './features/embroideryMaster/pages/EmbroideryMasterPage';
 import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
+import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const DEFAULT_PAGE = 'dashboard';
@@ -44,6 +45,8 @@ const renderPage = (page) => {
       return <EmbroideryMasterPage />;
     case 'makkhiMaster':
       return <MakkhiMasterPage />;
+    case 'flowMaster':
+      return <FlowMasterPage />;
     case 'roleMaster':
       return <RoleMasterPage />;
     case 'users':

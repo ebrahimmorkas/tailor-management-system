@@ -1,6 +1,8 @@
 import ClothType from '../models/ClothType.js';
 import ClothSubType from '../models/ClothSubType.js';
 import MeasurementMaster from '../models/MeasurementMaster.js';
+import EmbroideryMaster from '../models/EmbroideryMaster.js';
+import MakkhiMaster from '../models/MakkhiMaster.js';
 import moduleMasterService from './moduleMasterService.js';
 import customerService from './customerService.js';
 import common from '../utils/common.js';
@@ -14,10 +16,16 @@ const SUB_TYPES_FLAG = 'isSubTypesOfClothesFeatureOn';
 const MAX_CLOTH_TYPES = 500;
 const MAX_SUB_TYPES = 5000;
 const MAX_MEASUREMENTS = 500;
+const MAX_DESIGNS = 1000;
 
 const NAME_PROJECTION = { name: 1 };
 const SUB_TYPE_PROJECTION = { name: 1, clothTypeId: 1 };
 const MEASUREMENT_PROJECTION = { name: 1, code: 1 };
+const DESIGN_PROJECTION = { name: 1, code: 1, description: 1 };
+
+// Embroidery / Makkhi can be tagged on an order whenever the module is
+// assigned to the vendor - even with either on/off flag switched off.
+const DESIGN_MODULES = Object.freeze({ embroidery: 'EMBROIDERY_MASTER', makkhi: 'MAKKHI_MASTER' });
 const BY_PRECEDENCE = { precedence: 1, _id: 1 };
 
 // Which of the source modules this vendor can read right now: actively
@@ -29,6 +37,39 @@ const fetchReadableModuleCodes = async (companyMasterData, websiteMasterData) =>
         const result = await moduleMasterService.fetchVisibleModulesForVendor(companyMasterData, websiteMasterData);
         if (!result.isSuccess) return { result };
         return { codes: new Set(result.meta.modules.map((module) => module.code)) };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Codes of the modules actively assigned to the vendor (flags ignored), from
+// the cached module catalogue - no database read.
+// @returns {Promise<{ result } | { codes: Set<string> }>}
+const fetchAssignedModuleCodes = async (companyMasterData) => {
+    try {
+        const result = await moduleMasterService.fetchAllActiveModules();
+        if (!result.isSuccess) return { result };
+        const codeById = new Map(result.meta.modules.map((module) => [String(module._id), module.code]));
+        const now = new Date();
+        const codes = new Set();
+        (companyMasterData?.assignedModules || []).forEach((assignment) => {
+            if (!moduleMasterService.isAssignmentActive(assignment, now)) return;
+            const code = codeById.get(String(assignment.moduleId));
+            if (code) codes.add(code);
+        });
+        return { codes };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Active designs (Embroidery / Makkhi Master) in the vendor's order.
+const fetchActiveDesigns = async (Model, vendorId) => {
+    try {
+        return await Model.find({ vendorId, status: 'A' }, DESIGN_PROJECTION)
+            .sort(BY_PRECEDENCE)
+            .limit(MAX_DESIGNS)
+            .lean();
     } catch (err) {
         throw err;
     }
@@ -84,6 +125,9 @@ const fetchActiveMeasurements = async (vendorId) => {
  *   clothTypes   - active types (vendor's order), each with its active sub
  *                  types (empty when sub types are off / the type has none)
  *   measurements - active Measurement Master entries (vendor's order)
+ *   embroideries / makkhis - active Embroidery / Makkhi Master entries
+ *                  (vendor's order) when the module is assigned, whatever
+ *                  its on/off flags
  *   features     - which parts are available: a source module that is not
  *                  assigned or is switched off platform-wide simply yields
  *                  nothing; customers.create also needs the vendor's own
@@ -94,9 +138,15 @@ const fetchActiveMeasurements = async (vendorId) => {
  */
 const fetchOrderFormData = async (vendorId, websiteMasterData, companyMasterData, companySettingsData) => {
     try {
-        const readable = await fetchReadableModuleCodes(companyMasterData, websiteMasterData);
+        const [readable, assigned] = await Promise.all([
+            fetchReadableModuleCodes(companyMasterData, websiteMasterData),
+            fetchAssignedModuleCodes(companyMasterData)
+        ]);
         if (readable.result) return readable.result;
+        if (assigned.result) return assigned.result;
         const { codes } = readable;
+        const embroideryOn = assigned.codes.has(DESIGN_MODULES.embroidery);
+        const makkhiOn = assigned.codes.has(DESIGN_MODULES.makkhi);
 
         const clothTypesOn = codes.has('TYPES_OF_CLOTHES');
         const subTypesOn = clothTypesOn && !!websiteMasterData?.[SUB_TYPES_FLAG];
@@ -105,18 +155,24 @@ const fetchOrderFormData = async (vendorId, websiteMasterData, companyMasterData
         const customerCreateOn = customerSearchOn
             && moduleMasterService.isModuleFeatureEnabled('CUSTOMERS', websiteMasterData, companyMasterData);
 
-        const [clothTypes, measurements] = await Promise.all([
+        const [clothTypes, measurements, embroideries, makkhis] = await Promise.all([
             clothTypesOn ? fetchClothTypesWithSubTypes(vendorId, subTypesOn) : [],
-            measurementsOn ? fetchActiveMeasurements(vendorId) : []
+            measurementsOn ? fetchActiveMeasurements(vendorId) : [],
+            embroideryOn ? fetchActiveDesigns(EmbroideryMaster, vendorId) : [],
+            makkhiOn ? fetchActiveDesigns(MakkhiMaster, vendorId) : []
         ]);
 
         return common.returnResult(true, 200, 'Order form data fetched successfully', {
             clothTypes,
             measurements,
+            embroideries,
+            makkhis,
             features: {
                 clothTypes: clothTypesOn,
                 subTypes: subTypesOn,
                 measurements: measurementsOn,
+                embroidery: embroideryOn,
+                makkhi: makkhiOn,
                 customers: { search: customerSearchOn, create: customerCreateOn }
             },
             customerConfig: customerCreateOn ? customerService.buildFormConfig(companyMasterData, companySettingsData) : null

@@ -2,6 +2,9 @@
 //
 // state.sections: { [clothTypeId]: {
 //   subTypeIds: string[]                 - selected sub types, in pick order
+//   includeEmbroidery, includeMakkhi: boolean
+//                                        - show / count that kind's tags; off
+//                                          only hides them (nothing deleted)
 //   blocks:     { [blockKey]: Block }    - one per selected sub type, or a
 //                                          single BASE_BLOCK for a cloth shown
 //                                          without sub types
@@ -16,6 +19,10 @@
 //   description: string                       - optional
 //   quantity:    string                       - whole number, required
 //   price:       string                       - price for ONE piece, optional
+//   embroideries, makkhis: Array<{ id, quantity }>
+//                - designs tagged on this set; quantity = how many of the
+//                  set's pieces use it. A piece has at most one of each kind,
+//                  so a kind's quantities add up to at most the set's.
 // }
 //
 // Nothing above a set is typed: a sub type's quantity / amount and a cloth's
@@ -32,22 +39,51 @@ const nextSetId = () => {
   return `set-${setSequence}`;
 };
 
+// The two kinds of design that can be tagged on a measurement set.
+export const DESIGN_KINDS = Object.freeze([
+  Object.freeze({ kind: 'embroidery', field: 'embroideries', includeKey: 'includeEmbroidery', label: 'Embroidery', plural: 'embroideries' }),
+  Object.freeze({ kind: 'makkhi', field: 'makkhis', includeKey: 'includeMakkhi', label: 'Makkhi', plural: 'makkhi' }),
+]);
+export const DESIGN_KIND_BY_KEY = Object.freeze(Object.fromEntries(DESIGN_KINDS.map((d) => [d.kind, d])));
+
+const NO_DESIGNS = Object.freeze({ embroidery: false, makkhi: false });
+
+const ALL_DESIGNS = Object.freeze({ embroidery: true, makkhi: true });
+
+/**
+ * { embroidery, makkhi } - which kinds the section counts: ticked, and the
+ * kind's master available to the vendor.
+ */
+export const includedDesigns = (section, available = ALL_DESIGNS) => ({
+  embroidery: !!section.includeEmbroidery && !!available.embroidery,
+  makkhi: !!section.includeMakkhi && !!available.makkhi,
+});
+
 /** Whether the cloth's section shows a sub type picker. */
 export const hasSubTypes = (clothType, subTypesEnabled) => subTypesEnabled && clothType.subTypes.length > 0;
 
 /** An empty measurement set. */
-export const createSet = () => ({ id: nextSetId(), values: {}, description: '', quantity: DEFAULT_QUANTITY, price: '' });
+export const createSet = () => ({
+  id: nextSetId(),
+  values: {},
+  description: '',
+  quantity: DEFAULT_QUANTITY,
+  price: '',
+  embroideries: [],
+  makkhis: [],
+});
 
 /** A block with one empty set. */
 export const createBlock = () => ({ sets: [createSet()] });
 
 /** A fresh section: the sub type with precedence 1 (the first) pre-selected. */
 export const createSection = (clothType, subTypesEnabled) => {
+  const base = { includeEmbroidery: false, includeMakkhi: false };
   if (!hasSubTypes(clothType, subTypesEnabled)) {
-    return { subTypeIds: [], blocks: { [BASE_BLOCK]: createBlock() } };
+    return { ...base, subTypeIds: [], blocks: { [BASE_BLOCK]: createBlock() } };
   }
   const firstId = clothType.subTypes[0]._id;
-  return { subTypeIds: [firstId], blocks: { [firstId]: createBlock() } };
+  return { ...base, subTypeIds: [firstId], blocks: { [firstId]: createBlock() } };
 };
 
 /** The section with exactly these sub types: kept blocks as they were, new ones empty. */
@@ -68,7 +104,15 @@ export const setHasData = (set) => !!set && (
   || set.description.trim() !== ''
   || set.price.trim() !== ''
   || set.quantity.trim() !== DEFAULT_QUANTITY
+  || set.embroideries.length > 0
+  || set.makkhis.length > 0
 );
+
+/** Whether any set of the section has a tag of this kind ('embroidery' | 'makkhi'). */
+export const sectionHasTags = (section, kind) => {
+  const { field } = DESIGN_KIND_BY_KEY[kind];
+  return Object.values(section.blocks).some((block) => block.sets.some((set) => set[field].length > 0));
+};
 
 /** Whether discarding the block (a sub type) would lose something. */
 export const blockHasData = (block) => !!block && block.sets.some(setHasData);
@@ -95,6 +139,10 @@ export const sanitizePrice = (text, limits) => {
 export const sanitizeDescription = (text, limits) => text.slice(0, limits.descriptionMaxLength);
 
 const QUANTITY_PATTERN = /^\d+$/;
+
+/** How many pieces the tags cover (invalid quantities count as 0). */
+export const taggedPieces = (tags) => tags.reduce((sum, tag) => sum + (QUANTITY_PATTERN.test(tag.quantity) ? Number(tag.quantity) : 0), 0);
+
 const PRICE_PATTERN = /^(\d+)(?:\.(\d{0,2}))?$/;
 
 /** A valid whole quantity, else 0 (so totals never show NaN). */
@@ -133,8 +181,11 @@ export const formatAmount = (cents) => {
   return fraction ? `${whole}.${String(fraction).padStart(2, '0')}` : String(whole);
 };
 
-/** { quantity?, price?, description? } messages for one set. */
-export const validateSet = (set, limits) => {
+/**
+ * { quantity?, price?, description?, embroideries?, makkhis? } messages for
+ * one set. Tags of a kind the section does not include are not checked.
+ */
+export const validateSet = (set, limits, include = NO_DESIGNS) => {
   const errors = {};
   const quantity = set.quantity.trim();
   if (!quantity) errors.quantity = 'Quantity is required.';
@@ -155,12 +206,31 @@ export const validateSet = (set, limits) => {
   if (set.description.length > limits.descriptionMaxLength) {
     errors.description = `Description must be at most ${limits.descriptionMaxLength} characters.`;
   }
+
+  const pieces = quantityOf(set.quantity);
+  DESIGN_KINDS.forEach(({ kind, field, label }) => {
+    const tags = set[field];
+    if (!include[kind] || tags.length === 0) return;
+    const used = taggedPieces(tags);
+    if (tags.length > limits.designTagsMax) {
+      errors[field] = `At most ${limits.designTagsMax} ${label.toLowerCase()} per measurement.`;
+    } else if (tags.some((tag) => !QUANTITY_PATTERN.test(tag.quantity) || Number(tag.quantity) < 1)) {
+      errors[field] = `Each ${label.toLowerCase()} needs at least 1 piece.`;
+    } else if (used > pieces) {
+      errors[field] = `${label} is set on ${used} piece${used === 1 ? '' : 's'}, but this measurement has only ${pieces}.`;
+    }
+  });
   return errors;
 };
 
 /** Whether the set has a problem to fix. */
-export const setHasErrors = (set, limits) => Object.keys(validateSet(set, limits)).length > 0;
+export const setHasErrors = (set, limits, include = NO_DESIGNS) => Object.keys(validateSet(set, limits, include)).length > 0;
+
+/** Whether any set of the block has a problem to fix. */
+export const blockHasErrors = (block, limits, include = NO_DESIGNS) => block.sets.some((set) => setHasErrors(set, limits, include));
 
 /** Whether any set of the section has a problem to fix. */
-export const sectionHasErrors = (section, limits) => Object.values(section.blocks)
-  .some((block) => block.sets.some((set) => setHasErrors(set, limits)));
+export const sectionHasErrors = (section, limits, available = ALL_DESIGNS) => {
+  const include = includedDesigns(section, available);
+  return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include));
+};

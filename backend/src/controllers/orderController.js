@@ -27,6 +27,19 @@ const formatMeasurement = (measurement) => {
     }
 };
 
+const formatDesign = (design) => {
+    try {
+        return {
+            _id: common.encodeId(design._id),
+            name: design.name,
+            code: design.code,
+            description: design.description || ''
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
 const formatCustomer = (customer) => {
     try {
         return { ...customer, _id: common.encodeId(customer._id) };
@@ -43,10 +56,12 @@ const getOrderFormData = async (req, res) => {
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
-        const { clothTypes, measurements, features, customerConfig } = result.meta;
+        const { clothTypes, measurements, embroideries, makkhis, features, customerConfig } = result.meta;
         return common.sendSuccess(res, result.statusCode, result.message, {
             clothTypes: clothTypes.map(formatClothType),
             measurements: measurements.map(formatMeasurement),
+            embroideries: embroideries.map(formatDesign),
+            makkhis: makkhis.map(formatDesign),
             features,
             customerConfig,
             limits: ORDER_LIMITS

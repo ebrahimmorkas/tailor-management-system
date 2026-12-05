@@ -16,6 +16,11 @@ export const ORDER_LIMITS = Object.freeze({
     measurementValueMaxLength: 50,
     // Optional free text per measurement set.
     descriptionMaxLength: 1000,
+    // Embroidery / Makkhi tagged on one set, each kind counted on its own.
+    // A tag's quantity is how many of the set's pieces use it (a piece has
+    // at most one of each), so a kind's tags add up to at most the set's
+    // quantity.
+    designTagsMax: 20,
     // Required, whole number.
     quantityMin: 1,
     quantityMax: 9999,

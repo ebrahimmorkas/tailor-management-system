@@ -15,10 +15,11 @@ const ChevronIcon = ({ open }) => (
  * A highly reusable Accordion Component
  *
  * @param {Object} props - Component properties
- * @param {Array} props.items - Section definitions [{ key, title, content, disabled?, actions? }]
+ * @param {Array} props.items - Section definitions [{ key, title, content, disabled?, actions?, className? }]
  *   title   - text or any non-interactive node (it sits inside the toggle button)
  *   actions - optional buttons shown at the end of the header, beside (not inside)
  *             the toggle, e.g. a remove icon
+ *   className - optional extra classes for this item only (e.g. its own colour)
  * @param {Array} props.openKeys - Controlled array of currently open item keys
  * @param {Array} props.defaultOpenKeys - Default open keys (uncontrolled)
  * @param {Function} props.onChange - (openKeys) => void
@@ -77,7 +78,7 @@ const Accordion = ({
         const panelId = `${id}-panel-${item.key}`;
 
         return (
-          <div key={item.key} className={`${variant === 'separated' ? 'border border-gray-200 rounded-lg' : ''} ${itemClassName}`.trim()}>
+          <div key={item.key} className={`${variant === 'separated' ? 'border border-gray-200 rounded-lg' : ''} ${itemClassName} ${item.className || ''}`.trim()}>
             <div className="flex items-center">
               <h3 className="min-w-0 flex-1">
                 <button

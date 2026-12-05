@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as api from '../api/ordersApi';
 import ClothSection, { ClothSectionTitle } from '../components/ClothSection';
+import { clothColorAt } from '../orderColors';
 import CustomerPicker from '../../customers/components/CustomerPicker';
 import {
   createSection,
@@ -14,6 +15,9 @@ import {
   sanitizeDescription,
   sectionTotals,
   sectionHasErrors,
+  sectionHasTags,
+  DESIGN_KINDS,
+  DESIGN_KIND_BY_KEY,
   formatAmount,
 } from '../orderForm';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
@@ -27,6 +31,8 @@ import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import AccessState from '../../../../components/common/AccessState';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
+
+const TAG_FIELDS = new Set(DESIGN_KINDS.map((design) => design.field));
 
 const listNames = (names) => (names.length <= 1
   ? names.join('')
@@ -55,6 +61,11 @@ const Panel = ({ title, description, children }) => (
  *      (optional), every Measurement Master field and a description; a set
  *      can copy another set's measurements. Sub type quantity / amount and
  *      the cloth's total quantity / subtotal are worked out, never typed.
+ *   5. per cloth - "Include Embroidery / Makkhi" (when that master is
+ *      assigned, whatever its flags); then each set can tag designs with how
+ *      many of its pieces use each (a piece has at most one of each kind).
+ *      Unticking asks, then only hides the tags.
+ * Cloths and their sub types share a colour; sub types are labelled as such.
  * Removing a cloth, sub type or set that has typed data asks first, and so
  * does copying over measurements already typed.
  */
@@ -75,6 +86,7 @@ const CreateOrderPage = () => {
   //   { kind: 'types', nextIds, names } | { kind: 'subTypes', typeId, nextIds, names }
   //   { kind: 'set', typeId, blockKey, setId, names }
   //   { kind: 'copy', typeId, blockKey, targetSetId, sourceSetId, targetName, sourceName }
+  //   { kind: 'include', typeId, designKind }
   const [pendingRemoval, setPendingRemoval] = useState(null);
 
   // Latest form state for the handlers below, which stay stable (so typing in
@@ -113,6 +125,15 @@ const CreateOrderPage = () => {
     () => (data?.measurements || []).map((m) => ({ key: m._id, label: m.name, placeholder: m.code })),
     [data]
   );
+  const designsAvailable = useMemo(
+    () => ({ embroidery: !!data?.features?.embroidery, makkhi: !!data?.features?.makkhi }),
+    [data]
+  );
+  // { embroidery: { items, byId }, makkhi: { items, byId } } - stable while the data is.
+  const designCatalog = useMemo(() => {
+    const catalogOf = (items = []) => ({ items, byId: new Map(items.map((item) => [item._id, item])) });
+    return { embroidery: catalogOf(data?.embroideries), makkhi: catalogOf(data?.makkhis) };
+  }, [data]);
   const clothOptions = useMemo(() => clothTypes.map((type) => ({ value: type._id, label: type.name })), [clothTypes]);
 
   // --- Clothes ------------------------------------------------------------
@@ -206,6 +227,26 @@ const CreateOrderPage = () => {
     updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: value }));
   }, [limits, updateSet]);
 
+  // --- Embroidery / Makkhi ------------------------------------------------
+  const applyInclude = useCallback((typeId, designKind, checked) => {
+    const { includeKey } = DESIGN_KIND_BY_KEY[designKind];
+    setSections((prev) => (prev[typeId] ? { ...prev, [typeId]: { ...prev[typeId], [includeKey]: checked } } : prev));
+  }, []);
+
+  // Unticking with tags asks first - and then only hides them.
+  const requestInclude = useCallback((typeId, designKind, checked) => {
+    if (!DESIGN_KIND_BY_KEY[designKind]) return;
+    const section = latest.current.sections[typeId];
+    if (!section) return;
+    if (!checked && sectionHasTags(section, designKind)) setPendingRemoval({ kind: 'include', typeId, designKind });
+    else applyInclude(typeId, designKind, checked);
+  }, [applyInclude]);
+
+  const changeTags = useCallback((typeId, blockKey, setId, field, tags) => {
+    if (!TAG_FIELDS.has(field)) return;
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: tags }));
+  }, [updateSet]);
+
   // --- Measurement sets ---------------------------------------------------
   const addSet = useCallback((typeId, blockKey, newSet) => {
     if (!limits) return;
@@ -265,10 +306,10 @@ const CreateOrderPage = () => {
     const summaries = {};
     if (!limits) return summaries;
     Object.entries(sections).forEach(([typeId, section]) => {
-      summaries[typeId] = { ...sectionTotals(section), hasErrors: sectionHasErrors(section, limits) };
+      summaries[typeId] = { ...sectionTotals(section), hasErrors: sectionHasErrors(section, limits, designsAvailable) };
     });
     return summaries;
-  }, [sections, limits]);
+  }, [sections, limits, designsAvailable]);
 
   const confirmRemoval = () => {
     const pending = pendingRemoval;
@@ -278,6 +319,7 @@ const CreateOrderPage = () => {
     else if (pending.kind === 'subTypes') applySubTypes(pending.typeId, pending.nextIds);
     else if (pending.kind === 'set') applyRemoveSet(pending.typeId, pending.blockKey, pending.setId);
     else if (pending.kind === 'copy') applyCopySet(pending.typeId, pending.blockKey, pending.targetSetId, pending.sourceSetId);
+    else if (pending.kind === 'include') applyInclude(pending.typeId, pending.designKind, false);
   };
 
   const dialog = (() => {
@@ -287,6 +329,15 @@ const CreateOrderPage = () => {
         title: 'Replace measurements?',
         message: `The measurements typed in ${pendingRemoval.targetName} will be replaced with those of ${pendingRemoval.sourceName}. Quantity, price and description stay as they are.`,
         confirmLabel: 'Replace',
+        variant: 'warning',
+      };
+    }
+    if (pendingRemoval.kind === 'include') {
+      const { label } = DESIGN_KIND_BY_KEY[pendingRemoval.designKind];
+      return {
+        title: `Hide ${label}?`,
+        message: `The ${label.toLowerCase()} tagged on this cloth will be hidden and not counted. Nothing is deleted - tick “Include ${label}” again to bring it back.`,
+        confirmLabel: 'Hide',
         variant: 'warning',
       };
     }
@@ -361,11 +412,14 @@ const CreateOrderPage = () => {
     totalQuantity += summary.quantity;
     grandTotalCents += summary.amountCents;
     const showSubTypes = subTypesEnabled && clothType.subTypes.length > 0;
+    const color = clothColorAt(index);
     accordionItems.push({
       key: typeId,
+      className: `border-l-4 ${color.edge}`,
       title: (
         <ClothSectionTitle
           position={index + 1}
+          color={color}
           name={clothType.name}
           subTypeCount={showSubTypes ? section.subTypeIds.length : null}
           totalQuantity={summary.quantity}
@@ -383,13 +437,19 @@ const CreateOrderPage = () => {
       content: (
         <ClothSection
           position={index + 1}
+          color={color}
           clothType={clothType}
           section={section}
           totalQuantity={summary.quantity}
           subtotalCents={summary.amountCents}
           measurementFields={measurementFields}
           subTypesEnabled={subTypesEnabled}
+          embroideryAvailable={designsAvailable.embroidery}
+          makkhiAvailable={designsAvailable.makkhi}
+          designCatalog={designCatalog}
           limits={limits}
+          onIncludeChange={requestInclude}
+          onTagsChange={changeTags}
           onSubTypesChange={requestSubTypes}
           onRemoveSubType={removeSubType}
           onSetValue={changeSetValue}

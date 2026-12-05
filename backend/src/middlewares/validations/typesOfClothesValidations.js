@@ -86,16 +86,51 @@ const listQueryFields = (searchMax) => ({
 
 // ----- Types --------------------------------------------------------------
 
-// POST /create-type  { name, precedence? }  (no precedence / past the end = last)
+// Most sub types one form may send - the vendor's per-type limit is checked
+// by the service; this only stops an absurd body.
+export const SUB_TYPES_IN_FORM_MAX = 200;
+
+const subTypeListMessages = {
+    'array.base': '{{#label}} must be a list.',
+    'array.max': `{{#label}} can have at most ${SUB_TYPES_IN_FORM_MAX} entries.`,
+    'array.unique': '{{#label}} contains the same name twice.'
+};
+
+// The names of the sub types to create with a new type, in order.
+const newSubTypeList = Joi.array()
+    .items(subTypeName())
+    .max(SUB_TYPES_IN_FORM_MAX)
+    .unique((a, b) => a.toLowerCase() === b.toLowerCase())
+    .label('Sub types')
+    .messages(subTypeListMessages);
+
+// A type's whole sub type list after editing, in order: an entry with an id
+// is an existing sub type (renamed when the name changed), one without is
+// new; an existing sub type left out is deleted.
+const editedSubTypeList = Joi.array()
+    .items(Joi.object({
+        id: encodedId('Sub type'),
+        name: subTypeName()
+    }))
+    .max(SUB_TYPES_IN_FORM_MAX)
+    .unique((a, b) => a.name.toLowerCase() === b.name.toLowerCase())
+    .unique((a, b) => !!a.id && a.id === b.id)
+    .label('Sub types')
+    .messages(subTypeListMessages);
+
+// POST /create-type  { name, precedence?, subTypes? }  (no precedence / past the end = last)
 export const createClothTypeSchema = Joi.object({
     name: typeName(),
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    subTypes: newSubTypeList
 });
 
-// PUT /update-type/:id  { name, precedence? }  (no precedence = keep its place)
+// PUT /update-type/:id  { name, precedence?, subTypes? }  (no precedence = keep
+// its place; no subTypes = sub types left as they are)
 export const updateClothTypeSchema = Joi.object({
     name: typeName(),
-    precedence: precedenceField('Precedence')
+    precedence: precedenceField('Precedence'),
+    subTypes: editedSubTypeList
 });
 
 // /:id routes (types and sub types)

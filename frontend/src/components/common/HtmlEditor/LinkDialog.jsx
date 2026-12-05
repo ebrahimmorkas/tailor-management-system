@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import Modal from '../Modal';
 import InputField from '../InputField';
 import Button from '../Buttons';
+import { useErrorToast } from '../Toast';
 import { resolveLinkUrl, MAX_LINK_URL_LENGTH } from './linkUrl';
 
 const MAX_LINK_TEXT_LENGTH = 500;
@@ -20,6 +21,7 @@ const LinkDialog = ({ initialText = '', variables = [], onInsert, onClose }) => 
   const [text, setText] = useState(initialText);
   const [url, setUrl] = useState('');
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const urlRef = useRef(null);
 
   // {{image:name}} tokens become <img> tags, never part of an address.
@@ -34,6 +36,7 @@ const LinkDialog = ({ initialText = '', variables = [], onInsert, onClose }) => 
     if (error) nextErrors.url = error;
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
+      toastErrors(nextErrors);
       return;
     }
     onInsert({ href, text: linkText });

@@ -137,14 +137,17 @@ const TypesOfClothesPage = () => {
   // Arrows only when the vendor sees the true order: every row, in precedence order.
   const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async ({ name, precedence }) => {
+  const handleSave = async ({ name, precedence, subTypes }) => {
     try {
-      if (formState.type) {
-        await api.updateType(formState.type._id, { name, precedence });
-        toast.success('Type updated.');
+      const editedType = formState.type;
+      if (editedType) {
+        await api.updateType(editedType._id, { name, precedence, subTypes });
+        toast.success(subTypes ? 'Type and sub types updated.' : 'Type updated.');
+        // Its open sub type panel shows the new list.
+        if (subTypes) setPanelSignals((prev) => ({ ...prev, [editedType._id]: (prev[editedType._id] || 0) + 1 }));
       } else {
-        await api.createType({ name, precedence });
-        toast.success('Type added.');
+        await api.createType({ name, precedence, subTypes });
+        toast.success(subTypes?.length ? `Type added with ${subTypes.length} sub type(s).` : 'Type added.');
       }
       setFormState({ open: false, type: null });
       reload();
@@ -152,6 +155,16 @@ const TypesOfClothesPage = () => {
     } catch (err) {
       const fieldErrors = Object.fromEntries((err.errors || []).map((e) => [e.field, e.message]));
       return { success: false, message: err.message, fieldErrors };
+    }
+  };
+
+  // Every live sub type of a type, in order - for the type's edit form.
+  const loadAllSubTypes = async (typeId) => {
+    const all = [];
+    for (let nextPage = 1; ; nextPage += 1) {
+      const result = await api.getSubTypes({ typeId, page: nextPage, limit: 100, status: 'all', sortBy: 'precedence' });
+      all.push(...result.subTypes);
+      if (!result.pagination || nextPage >= result.pagination.totalPages) return all;
     }
   };
 
@@ -397,6 +410,11 @@ const TypesOfClothesPage = () => {
           item={formState.type}
           canSetPosition={mayReorder}
           total={usage?.used ?? 0}
+          subTypes={subTypeAccess?.visible ? {
+            canWrite: !!subTypeAccess.canWrite,
+            limit: subTypeAccess.limit ?? null,
+            load: formState.type ? () => loadAllSubTypes(formState.type._id) : undefined,
+          } : undefined}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, type: null })}
         />

@@ -35,6 +35,9 @@ const ToastProvider = ({ children, position = 'top-right', maxToasts = 5 }) => {
     (options) => {
       const id = nextId();
       setToasts((prev) => {
+        // The same message already on screen (e.g. the form and the page
+        // both reporting one failure) is not shown twice.
+        if (prev.some((t) => t.message === options.message && (t.variant || 'info') === (options.variant || 'info'))) return prev;
         const next = [...prev, { id, variant: 'info', duration: 4000, ...options }];
         return next.length > maxToasts ? next.slice(next.length - maxToasts) : next;
       });

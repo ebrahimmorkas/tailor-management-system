@@ -4,7 +4,7 @@ import Card from '../../../../components/common/Card/Card';
 import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import Spinner from '../../../../components/common/Spinner/Spinner';
-import { useToast } from '../../../../components/common/Toast';
+import { useToast, useErrorToast } from '../../../../components/common/Toast';
 
 // Same limit as backend models/CompanySettings.js DISPLAY_NAME_MAX_LENGTH.
 const DISPLAY_NAME_MAX_LENGTH = 50;
@@ -24,6 +24,7 @@ const toValues = (fields) => Object.fromEntries(fields.map(({ field, value }) =>
  */
 const ModuleDisplayNamesCard = ({ readOnly = false }) => {
   const toast = useToast();
+  const toastErrors = useErrorToast();
   const [fields, setFields] = useState(null);
   const [values, setValues] = useState({});
   const [saved, setSaved] = useState({});
@@ -72,6 +73,7 @@ const ModuleDisplayNamesCard = ({ readOnly = false }) => {
     const clientErrors = validate();
     if (Object.keys(clientErrors).length) {
       setErrors(clientErrors);
+      toastErrors(clientErrors);
       return;
     }
     setSaving(true);
@@ -90,7 +92,7 @@ const ModuleDisplayNamesCard = ({ readOnly = false }) => {
         if (e.field && !fieldErrors[e.field]) fieldErrors[e.field] = e.message;
       });
       setErrors(fieldErrors);
-      toast.error(err.message || 'Could not save the display names.');
+      toastErrors(fieldErrors, err.message || 'Could not save the display names.');
     } finally {
       setSaving(false);
     }

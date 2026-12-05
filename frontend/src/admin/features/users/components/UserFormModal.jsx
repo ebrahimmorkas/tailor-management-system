@@ -33,6 +33,7 @@ import {
   USER_NAME_MAX_LENGTH,
   USER_NAME_MIN_LENGTH,
 } from '../constants';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
 
@@ -97,11 +98,11 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone_no || '');
   const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
   const [selectedRoles, setSelectedRoles] = useState(() => initialRoles(user));
   const [decisions, setDecisions] = useState(() => initialDecisions(user));
   const [designationIds, setDesignationIds] = useState(() => (user?.designations || []).map((d) => d.designationId));
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
 
   const originalRoleIds = useMemo(() => new Set((user?.roles || []).map((role) => role.roleId)), [user]);
@@ -194,6 +195,7 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
     if (overPerUserLimit) found.access = `A user can have at most ${perUserLimit} extra module(s) at a time - use a role instead.`;
     else if (noExtraSlotLeft) found.access = `Only ${usersWithExtras.limit} user(s) can have extra modules at a time - use a role instead.`;
     setErrors(found);
+    toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
     setSaving(true);
@@ -208,6 +210,7 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
     });
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const fieldErrors = result.fieldErrors || {};
       const accessError = Object.entries(fieldErrors).find(([field]) => /^(roles|extraModules|revokedPermissions)/.test(field))?.[1];
       const designationError = Object.entries(fieldErrors).find(([field]) => field.startsWith('designationIds'))?.[1]
@@ -304,7 +307,7 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
               <div>
                 <InputField
                   label={isEdit ? 'New password (optional)' : 'Password'}
-                  type={showPassword ? 'text' : 'password'}
+                  type="password"
                   name="password"
                   id="user-password"
                   placeholder={isEdit ? 'Leave empty to keep the current one' : 'At least 8 characters'}
@@ -315,13 +318,6 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
                   error={errors.password}
                   onChange={(e) => { setPassword(e.target.value); clearError('password'); }}
                 />
-                <button
-                  type="button"
-                  className="mt-1 text-xs font-medium text-blue-600 hover:text-blue-800"
-                  onClick={() => setShowPassword((v) => !v)}
-                >
-                  {showPassword ? 'Hide password' : 'Show password'}
-                </button>
                 <p className="mt-1 text-xs text-gray-500">
                   Upper and lower case letters and a number.{isEdit ? ' Setting a new one signs the user out everywhere.' : ''}
                 </p>

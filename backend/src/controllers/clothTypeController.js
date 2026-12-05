@@ -1,4 +1,7 @@
 import clothTypeService from '../services/clothTypeService.js';
+import typeWithSubTypesService from '../services/typeWithSubTypesService.js';
+import clothSubTypeService from '../services/clothSubTypeService.js';
+import userAccessService from '../services/userAccessService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
@@ -23,6 +26,24 @@ export const buildAccess = (req) => {
             canWrite,
             subTypes: { visible: subTypesVisible, canWrite: canWrite && subTypesVisible && !!company[SUB_TYPES_FLAG] }
         };
+    } catch (err) {
+        throw err;
+    }
+};
+
+const MODULE = 'TYPES_OF_CLOTHES';
+const SUB_TYPE_PERMISSIONS = ['create', 'edit', 'delete', 'reorder'];
+
+// Whether this vendor may write sub types, and which sub type operations this
+// user may do - for a type form that also carries sub types.
+const buildSubTypeAccess = async (req) => {
+    try {
+        const permissions = await userAccessService.getRequestPermissions(req);
+        const can = {};
+        SUB_TYPE_PERMISSIONS.forEach((permission) => {
+            can[permission] = userAccessService.hasPermission(permissions, MODULE, permission);
+        });
+        return { canWrite: buildAccess(req).subTypes.canWrite, can };
     } catch (err) {
         throw err;
     }
@@ -54,6 +75,8 @@ const getTypes = async (req, res) => {
             return common.sendError(res, result.statusCode, result.message);
         }
         const { types, pagination, usage } = result.meta;
+        // The per-type sub type limit, for the type form's sub type list.
+        access.subTypes.limit = access.subTypes.visible ? clothSubTypeService.resolveLimit(req.companyMasterData) : null;
         return common.sendSuccess(res, result.statusCode, result.message, {
             types: types.map(formatType),
             pagination,
@@ -95,7 +118,8 @@ const getTypeById = async (req, res) => {
 
 const createType = async (req, res) => {
     try {
-        const result = await clothTypeService.createClothType(req.vendorId, req.companyMasterData, req.body, req.user._id);
+        const subAccess = req.body.subTypes?.length ? await buildSubTypeAccess(req) : null;
+        const result = await typeWithSubTypesService.createTypeWithSubTypes(req.vendorId, req.companyMasterData, req.body, req.user._id, subAccess);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -111,7 +135,21 @@ const updateType = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid type id.');
         }
-        const result = await clothTypeService.updateClothType(req.vendorId, id, req.body, req.user._id);
+        let body = req.body;
+        let subAccess = null;
+        if (Array.isArray(req.body.subTypes)) {
+            const subTypes = [];
+            for (const entry of req.body.subTypes) {
+                const subTypeId = entry.id ? common.tryDecodeId(entry.id) : null;
+                if (entry.id && !subTypeId) {
+                    return common.sendError(res, 400, `Sub type "${entry.name}" has an invalid id.`);
+                }
+                subTypes.push(subTypeId ? { id: subTypeId, name: entry.name } : { name: entry.name });
+            }
+            body = { ...req.body, subTypes };
+            subAccess = await buildSubTypeAccess(req);
+        }
+        const result = await typeWithSubTypesService.updateTypeWithSubTypes(req.vendorId, req.companyMasterData, id, body, req.user._id, subAccess);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

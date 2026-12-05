@@ -122,8 +122,8 @@ const ImageListInput = ({ value, onChange, maxImages, maxSizeMB, allowedFormats 
 
   const shownError = error || pickError;
   let hint;
-  if (maxImages === 0) hint = 'Images are not available for your account.';
-  else if (!maxSizeMB || formats.length === 0) hint = 'Image uploads are not set up for your account yet.';
+  if (maxImages === 0) hint = 'Images are not available for your account - you can still save without them.';
+  else if (!maxSizeMB || formats.length === 0) hint = 'Image uploads are not set up for your account yet - you can still save without images.';
   else hint = `Up to ${maxImages} image(s), ${formats.join(', ').toUpperCase()}, max ${maxSizeMB} MB each. The first image is the main one.`;
 
   return (

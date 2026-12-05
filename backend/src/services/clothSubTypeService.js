@@ -349,7 +349,23 @@ const deleteClothSubType = async (vendorId, id, userId) => {
     }
 };
 
+// Every live (active + inactive) sub type of one type, in the vendor's order -
+// for the type's edit form. Small: at most the per-type limit.
+const listLiveSubTypesOfType = async (vendorId, typeId) => {
+    try {
+        if (!common.validateObjectId(typeId).valid) return [];
+        return await ClothSubType.find(
+            { ...scopeOf(vendorId, typeId), status: { $in: LIVE_STATUSES } },
+            { _id: 1, name: 1, precedence: 1, status: 1 }
+        ).sort({ precedence: 1, _id: 1 }).lean();
+    } catch (err) {
+        throw err;
+    }
+};
+
 export default {
+    resolveLimit,
+    listLiveSubTypesOfType,
     fetchUsage,
     fetchClothSubTypes,
     fetchClothSubTypeById,

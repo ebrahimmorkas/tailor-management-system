@@ -16,6 +16,7 @@ import {
   ROLE_NAME_MAX_LENGTH,
   ROLE_DESCRIPTION_MAX_LENGTH,
 } from '../constants';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
 
@@ -50,6 +51,7 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
   const [isActive, setIsActive] = useState(role ? role.status === 'A' : true);
   const [selection, setSelection] = useState(() => toSelection(role));
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
   // Deactivation warning: null = not asked yet.
   const [confirmInfo, setConfirmInfo] = useState(null);
@@ -115,6 +117,7 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
     const result = await onSubmit(buildValues());
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       setConfirmInfo(null);
       const fieldErrors = result.fieldErrors || {};
       const moduleError = Object.entries(fieldErrors).find(([field]) => field.startsWith('modules'))?.[1];
@@ -132,6 +135,7 @@ const RoleFormModal = ({ role, assignableModules, modulesError, readOnly = false
     if (readOnly) return;
     const found = validate();
     setErrors(found);
+    toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
     // Active -> inactive: show who loses access before saving.

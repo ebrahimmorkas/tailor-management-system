@@ -82,7 +82,7 @@ const LoginForm = ({
             />
           </div>
 
-          <div className="mb-2">
+          <div className="mb-4">
             <InputField
               type="password"
               name="password"
@@ -93,7 +93,7 @@ const LoginForm = ({
               onChange={(e) => setPassword(e.target.value)}
               required={false}
               disabled={loading}
-              className="w-full mb-2"
+              className="w-full"
             />
           </div>
 

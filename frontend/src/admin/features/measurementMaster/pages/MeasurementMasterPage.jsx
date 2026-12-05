@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as measurementApi from '../api/measurementMasterApi';
-import MeasurementUsageBar from '../components/MeasurementUsageBar';
 import MeasurementFormModal from '../components/MeasurementFormModal';
+import UsageBar from '../../../../components/common/UsageBar';
 import Table from '../../../../components/common/tables/table';
 import Pagination from '../../../../components/common/Pagination/Pagination';
 import Button from '../../../../components/common/Buttons/Button';
@@ -12,6 +12,7 @@ import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
+import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
@@ -22,6 +23,8 @@ const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
   { value: 'nameAsc', label: 'Name (A–Z)' },
   { value: 'nameDesc', label: 'Name (Z–A)' },
+  { value: 'codeAsc', label: 'Code (A–Z)' },
+  { value: 'codeDesc', label: 'Code (Z–A)' },
   { value: 'recentlyUpdated', label: 'Recently updated' },
 ];
 
@@ -40,11 +43,11 @@ const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.
 const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
 /**
- * Measurement Master: the names of the measurements this vendor takes.
- * List (server-side search / status / sort / created-date range / pagination),
- * usage progress bar against the plan limit, add / rename / activate /
- * deactivate / delete. Write actions are hidden when the backend reports
- * canWrite: false (vendor's feature switched off - read only).
+ * Measurement Master: the measurements this vendor takes (name, code,
+ * description). List (server-side search on name + code / status / sort /
+ * created-date range / pagination), usage against the plan limit, add / edit
+ * / move / activate / deactivate / delete. Write actions are hidden when the
+ * backend reports canWrite: false (vendor's feature switched off - read only).
  */
 const MeasurementMasterPage = () => {
   const access = useModuleAccess('MEASUREMENT_MASTER');
@@ -55,12 +58,14 @@ const MeasurementMasterPage = () => {
   const [pageSize, setPageSize] = useState(10);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [data, setData] = useState({ measurements: [], pagination: null, usage: null, canWrite: false });
+  const [data, setData] = useState({ measurements: [], pagination: null, usage: null, canWrite: false, imageRules: null });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
   const [formState, setFormState] = useState({ open: false, measurement: null });
   const [pendingDelete, setPendingDelete] = useState(null);
+  // The row whose images are shown full size.
+  const [preview, setPreview] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
   // Debounced search -> filters (and back to page 1).
@@ -133,13 +138,13 @@ const MeasurementMasterPage = () => {
   const mayReorder = canWrite && access.can('reorder');
   const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async ({ name, precedence }) => {
+  const handleSave = async (values, onProgress) => {
     try {
       if (formState.measurement) {
-        await measurementApi.updateMeasurement(formState.measurement._id, { name, precedence });
+        await measurementApi.updateMeasurement(formState.measurement._id, values, onProgress);
         toast.success('Measurement updated.');
       } else {
-        await measurementApi.createMeasurement({ name, precedence });
+        await measurementApi.createMeasurement(values, onProgress);
         toast.success('Measurement added.');
       }
       setFormState({ open: false, measurement: null });
@@ -172,7 +177,38 @@ const MeasurementMasterPage = () => {
 
   const columns = [
     { key: 'precedence', label: '#', width: '56px', render: (row) => <span className="text-gray-500">{row.precedence}</span> },
-    { key: 'name', label: 'Name', render: (row) => <span className="font-medium text-gray-900 break-words">{row.name}</span> },
+    {
+      key: 'image',
+      label: 'Image',
+      width: '76px',
+      render: (row) => (row.images?.length ? (
+        <button
+          type="button"
+          onClick={() => setPreview(row)}
+          className="relative block h-12 w-12 overflow-hidden rounded-md border border-gray-200 bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          aria-label={`View images of ${row.name}`}
+          title="View images"
+        >
+          <img src={row.images[0].url} alt="" className="h-full w-full object-cover" loading="lazy" />
+          {row.images.length > 1 && (
+            <span className="absolute bottom-0 right-0 rounded-tl bg-gray-900/70 px-1 text-[10px] text-white">+{row.images.length - 1}</span>
+          )}
+        </button>
+      ) : (
+        <span className="flex h-12 w-12 items-center justify-center rounded-md border border-dashed border-gray-200 text-center text-[10px] leading-tight text-gray-400">No image</span>
+      )),
+    },
+    {
+      key: 'name',
+      label: 'Name',
+      render: (row) => (
+        <div className="min-w-0">
+          <p className="font-medium text-gray-900 break-words">{row.name}</p>
+          {row.description && <p className="text-xs text-gray-500 break-words">{row.description}</p>}
+        </div>
+      ),
+    },
+    { key: 'code', label: 'Code', width: '140px', render: (row) => <span className="font-mono text-sm text-gray-700 break-all">{row.code}</span> },
     {
       key: 'status',
       label: 'Status',
@@ -227,7 +263,7 @@ const MeasurementMasterPage = () => {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-gray-900">Measurement Master</h1>
-          <p className="text-sm text-gray-500">The measurements you take for your customers.</p>
+          <p className="text-sm text-gray-500">The measurements you take (Chest, Waist, Sleeve, ...).</p>
         </div>
         {canCreate && (
           <Button
@@ -240,7 +276,7 @@ const MeasurementMasterPage = () => {
         )}
       </div>
 
-      <MeasurementUsageBar usage={usage} />
+      <UsageBar usage={usage} singular="measurement" plural="measurements" />
 
       {!canWrite && !loading && !loadError && (
         <p className="rounded-lg bg-yellow-50 px-4 py-2 text-sm text-yellow-800">
@@ -258,7 +294,7 @@ const MeasurementMasterPage = () => {
               value={searchInput}
               maxLength={100}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search by name…"
+              placeholder="Search by name or code…"
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
@@ -283,14 +319,14 @@ const MeasurementMasterPage = () => {
           </div>
         </div>
         {mayReorder && !canReorder && (
-          <p className="text-xs text-gray-500">To move measurements up or down, sort by “Your order” and clear the filters.</p>
+          <p className="text-xs text-gray-500">To move measurement up or down, sort by “Your order” and clear the filters.</p>
         )}
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white">
         {loadError ? (
           <EmptyState
-            title="Could not load measurements"
+            title="Could not load measurement"
             description={loadError}
             action={<Button variant="outline" onClick={reload}>Try again</Button>}
           />
@@ -305,8 +341,8 @@ const MeasurementMasterPage = () => {
             emptyComponent={(
               <EmptyState
                 size="sm"
-                title={hasActiveFilters ? 'No measurements match your filters' : 'No measurements yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first measurement, e.g. Chest or Waist.' : ''}
+                title={hasActiveFilters ? 'No measurement matches your filters' : 'No measurements yet'}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first measurement.' : ''}
               />
             )}
             caption="Measurements"
@@ -337,12 +373,17 @@ const MeasurementMasterPage = () => {
       {formState.open && (
         <MeasurementFormModal
           canSetPosition={mayReorder}
-          isOpen
+          key={formState.measurement?._id || 'new'}
           measurement={formState.measurement}
           total={usage?.used ?? 0}
+          imageRules={data.imageRules}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, measurement: null })}
         />
+      )}
+
+      {preview && (
+        <ImageGalleryModal images={preview.images} title={preview.name} onClose={() => setPreview(null)} />
       )}
 
       <Modal
@@ -358,7 +399,7 @@ const MeasurementMasterPage = () => {
         )}
       >
         <p className="text-sm text-gray-700">
-          Delete <span className="font-semibold">“{pendingDelete?.name}”</span>? This frees one slot of your measurement limit, and the measurements below it move up one place.
+          Delete <span className="font-semibold">“{pendingDelete?.name}”</span> ({pendingDelete?.code})? This frees one slot of your measurement limit, its name and code can be used again, its images are removed, and the records below it move up one place.
         </p>
       </Modal>
     </div>

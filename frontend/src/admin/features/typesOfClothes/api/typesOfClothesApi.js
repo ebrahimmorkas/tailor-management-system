@@ -25,11 +25,23 @@ const withPrecedence = (body, precedence) => (precedence === '' || precedence ==
  */
 export const getTypes = (params, signal) => apiRequest(`${BASE}/get-types?${toQuery(params)}`, { signal });
 
-export const createType = ({ name, precedence }) =>
-  apiRequest(`${BASE}/create-type`, { method: 'POST', body: withPrecedence({ name }, precedence) });
+/** subTypes (optional): the names of the sub types to create with it, in order. */
+export const createType = ({ name, precedence, subTypes }) =>
+  apiRequest(`${BASE}/create-type`, {
+    method: 'POST',
+    body: withPrecedence({ name, ...(subTypes?.length ? { subTypes } : {}) }, precedence),
+  });
 
-export const updateType = (typeId, { name, precedence }) =>
-  apiRequest(`${BASE}/update-type/${id(typeId)}`, { method: 'PUT', body: withPrecedence({ name }, precedence) });
+/**
+ * subTypes (optional): the type's whole sub type list after editing, in order -
+ * [{ id?, name }] (no id = new; an existing one left out is deleted). Omit it
+ * to leave the sub types as they are.
+ */
+export const updateType = (typeId, { name, precedence, subTypes }) =>
+  apiRequest(`${BASE}/update-type/${id(typeId)}`, {
+    method: 'PUT',
+    body: withPrecedence({ name, ...(subTypes ? { subTypes } : {}) }, precedence),
+  });
 
 /** @param {'up'|'down'} direction */
 export const moveType = (typeId, direction) =>

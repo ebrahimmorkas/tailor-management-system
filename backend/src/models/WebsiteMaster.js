@@ -80,11 +80,6 @@ const websiteMasterSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
-    // The Add Customer module (admin-created customer accounts).
-    isAdminAddingCustomersFeatureAllowed: {
-        type: Boolean,
-        default: false
-    },
 
     // Types of Clothes
     // Off here = the Types of Clothes module (types AND sub types) is

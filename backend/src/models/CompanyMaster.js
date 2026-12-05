@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
-import { DEFAULT_MEASUREMENTS_ALLOWED } from './MeasurementMaster.js';
+import { DEFAULT_MEASUREMENTS_ALLOWED, DEFAULT_MEASUREMENT_IMAGE_SIZE_MB, DEFAULT_MEASUREMENT_IMAGES_ALLOWED } from './MeasurementMaster.js';
 import { DEFAULT_CUSTOMERS_ALLOWED } from './Customer.js';
 import { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from './ClothType.js';
 import { DEFAULT_SUB_TYPES_OF_CLOTHES_ALLOWED } from './ClothSubType.js';
@@ -184,6 +184,22 @@ const companyMasterSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     },
+    // Largest measurement image this vendor may upload, in MB (used by the
+    // image service).
+    imageSizeAllowedInMeasurement: {
+        type: Number,
+        default: DEFAULT_MEASUREMENT_IMAGE_SIZE_MB,
+        min: 0
+    },
+    // Most images one measurement may have (0 = no images). Never above
+    // RECORD_IMAGES_HARD_MAX.
+    numberOfImagesAllowedInMeasurement: {
+        type: Number,
+        default: DEFAULT_MEASUREMENT_IMAGES_ALLOWED,
+        min: 0,
+        max: RECORD_IMAGES_HARD_MAX,
+        validate: { validator: Number.isInteger, message: 'numberOfImagesAllowedInMeasurement must be a whole number.' }
+    },
     // Most measurements (active + inactive) this vendor may have. null = no limit.
     numberOfMeasurementsAllowed: {
         type: Number,
@@ -208,11 +224,6 @@ const companyMasterSchema = new mongoose.Schema({
     // true = the ITS number field exists for this vendor (form, list, search,
     // responses). false = it is hidden everywhere and never written.
     displayITSNumberField: {
-        type: Boolean,
-        default: false
-    },
-    // The Add Customer module (admin-created customer accounts).
-    isAdminAddingCustomersFeatureAllowed: {
         type: Boolean,
         default: false
     },

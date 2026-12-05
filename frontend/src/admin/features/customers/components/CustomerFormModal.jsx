@@ -4,6 +4,7 @@ import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import Checkbox from '../../../../components/common/Checkbox/Checkbox';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 // Same limits/patterns as backend models/Customer.js - the backend checks
 // again; these only catch the obvious mistakes before a round trip.
@@ -88,6 +89,7 @@ const validate = (form, { isEdit, showIts, billRules, originalBillNumber }) => {
 const CustomerFormModal = ({ isOpen, customer, config, onSubmit, onClose }) => {
   const [form, setForm] = useState(() => toForm(customer));
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -111,6 +113,7 @@ const CustomerFormModal = ({ isOpen, customer, config, onSubmit, onClose }) => {
     const clientErrors = validate(form, { isEdit, showIts, billRules, originalBillNumber: customer?.billNumber });
     if (Object.keys(clientErrors).length) {
       setErrors(clientErrors);
+      toastErrors(clientErrors);
       return;
     }
 
@@ -131,6 +134,7 @@ const CustomerFormModal = ({ isOpen, customer, config, onSubmit, onClose }) => {
     const result = await onSubmit(body);
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       setErrors(result.fieldErrors || {});
       setFormError(result.message || 'Could not save the customer.');
     }

@@ -14,7 +14,8 @@ import {
     USER_NAME_MIN_LENGTH,
     USER_NAME_MAX_LENGTH,
     USER_ROLES_MAX,
-    USER_EXTRA_MODULES_MAX
+    USER_EXTRA_MODULES_MAX,
+    USER_DESIGNATIONS_MAX
 } from '../../models/User.js';
 import { CUSTOMER_NAME_PATTERN } from '../../models/Customer.js';
 
@@ -241,6 +242,21 @@ const revokedPermissions = Joi.array()
         'array.unique': 'The same module cannot be listed twice.'
     });
 
+// Designation Master designations (encoded ids) - any number of the
+// vendor's designations, each once. Optional: missing = unchanged on update
+// (none on create); [] = none. Only accepted while Designation Master is
+// available to the vendor (checked by the service).
+const designationIds = Joi.array()
+    .items(encodedId('Designation'))
+    .max(USER_DESIGNATIONS_MAX)
+    .unique()
+    .label('Designations')
+    .messages({
+        'array.base': '{{#label}} must be a list.',
+        'array.max': `A user can have at most ${USER_DESIGNATIONS_MAX} designations.`,
+        'array.unique': 'The same designation cannot be given twice.'
+    });
+
 // POST /create-user - always created active.
 export const createUserSchema = Joi.object({
     name,
@@ -249,7 +265,8 @@ export const createUserSchema = Joi.object({
     password: passwordRule.required(),
     roles,
     extraModules,
-    revokedPermissions
+    revokedPermissions,
+    designationIds
 });
 
 // PUT /update-user/:id - the whole user is sent (missing access lists =
@@ -263,7 +280,8 @@ export const updateUserSchema = Joi.object({
     password: passwordRule.allow(null).empty(''),
     roles,
     extraModules,
-    revokedPermissions
+    revokedPermissions,
+    designationIds
 });
 
 // /:id routes
@@ -312,6 +330,9 @@ export const listUsersQuerySchema = Joi.object({
     // Only users who have this role (encoded id). Empty = any.
     roleId: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{16,128}$/).allow('').default('').label('Role')
         .messages({ 'string.pattern.base': '{{#label}} is invalid.' }),
+    // Only users who have this designation (encoded id). Empty = any.
+    designationId: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{16,128}$/).allow('').default('').label('Designation')
+        .messages({ 'string.pattern.base': '{{#label}} is invalid.', 'string.base': '{{#label}} is invalid.' }),
     sortBy: Joi.string().valid(...USER_SORT_OPTIONS).default('newest').label('Sort')
         .messages({ 'any.only': `{{#label}} must be one of: ${USER_SORT_OPTIONS.join(', ')}.` }),
     // Created-date range, both inclusive. The frontend sends the start of the

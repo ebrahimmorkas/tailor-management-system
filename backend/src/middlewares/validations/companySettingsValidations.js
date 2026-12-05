@@ -1,5 +1,8 @@
 import Joi from 'joi';
+import { sanitizeText } from './measurementMasterValidations.js';
 import {
+    DISPLAY_NAME_MAX_LENGTH,
+    MODULE_DISPLAY_NAMES,
     BILL_NUMBER_FORMATS,
     BILL_NUMBER_GENERATION_MODES,
     BILL_NUMBER_LENGTH_LOWER_BOUND,
@@ -75,3 +78,41 @@ export const billNumberSettingsSchema = Joi.object({
         .label('Allow - and /')
         .messages({ 'boolean.base': '{{#label}} must be true or false.' })
 });
+
+// Hard cap on what is even looked at, before sanitizing.
+const DISPLAY_NAME_RAW_MAX_LENGTH = 300;
+
+// One module display name: required when sent (clearing it is refused - the
+// form shows the error), any characters but never markup or invisible
+// characters, 1-50 long after cleaning.
+// Joi.any + custom so a cleared value (null, '', only spaces) gives exactly
+// one "is required" message, whatever form it arrives in.
+const displayName = (label) => Joi.any()
+    .custom((value, helpers) => {
+        if (value === null) return helpers.error('displayName.empty');
+        if (typeof value !== 'string') return helpers.error('string.base');
+        if (value.length > DISPLAY_NAME_RAW_MAX_LENGTH) return helpers.error('displayName.max');
+        const clean = sanitizeText(value);
+        if (clean.length === 0) return helpers.error('displayName.empty');
+        if (clean.length > DISPLAY_NAME_MAX_LENGTH) return helpers.error('displayName.max');
+        return clean;
+    })
+    .label(label)
+    .messages({
+        'string.base': '{{#label}} must be text.',
+        'displayName.empty': '{{#label}} is required.',
+        'displayName.max': `{{#label}} must be at most ${DISPLAY_NAME_MAX_LENGTH} characters long.`
+    });
+
+// PUT /update-module-display-names - { embroideryDisplayName?, makkhiDisplayName? }.
+// Only the names of modules the vendor has on are shown in the form; the
+// service refuses any other one. At least one name must be sent; null is
+// treated as cleared (refused).
+export const moduleDisplayNamesSchema = Joi.object(
+    Object.fromEntries(MODULE_DISPLAY_NAMES.map(({ field, label }) => [field, displayName(label)]))
+)
+    .or(...MODULE_DISPLAY_NAMES.map(({ field }) => field))
+    .messages({
+        'object.missing': 'Send at least one display name.',
+        'object.base': 'Display names must be an object.'
+    });

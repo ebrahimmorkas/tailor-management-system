@@ -21,6 +21,7 @@ import embroideryMasterRoutes from './routes/embroideryMasterRoutes.js';
 import makkhiMasterRoutes from './routes/makkhiMasterRoutes.js';
 import flowMasterRoutes from './routes/flowMasterRoutes.js';
 import usersRoutes from './routes/usersRoutes.js';
+import designationMasterRoutes from './routes/designationMasterRoutes.js';
 
 const app = express();
 
@@ -128,6 +129,7 @@ app.use('/api/embroidery-master', embroideryMasterRoutes);
 app.use('/api/makkhi-master', makkhiMasterRoutes);
 app.use('/api/flow-master', flowMasterRoutes);
 app.use('/api/users', usersRoutes);
+app.use('/api/designation-master', designationMasterRoutes);
 
 // Must stay after every route.
 app.use(notFound);

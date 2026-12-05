@@ -19,6 +19,28 @@ export const DEFAULT_BILL_NUMBER_SETTINGS = Object.freeze({
     allowSpecialCharacters: false
 });
 
+// Module display names: what a module's records are called on the vendor's
+// screens (e.g. the "Embroidery" field of an order). One entry per module
+// that has one:
+//   field        - the CompanySettings field holding it
+//   moduleCode   - ModuleMaster.code; the name can be seen / changed only
+//                  while that module is assigned to the vendor and fully on
+//                  (WebsiteMaster AND CompanyMaster flag)
+//   defaultValue - used until the vendor saves one (and for a document
+//                  written before the field existed)
+export const DISPLAY_NAME_MAX_LENGTH = 50;
+export const MODULE_DISPLAY_NAMES = Object.freeze([
+    Object.freeze({ field: 'embroideryDisplayName', moduleCode: 'EMBROIDERY_MASTER', label: 'Embroidery display name', defaultValue: 'Embroidery' }),
+    Object.freeze({ field: 'makkhiDisplayName', moduleCode: 'MAKKHI_MASTER', label: 'Makkhi display name', defaultValue: 'Makkhi' })
+]);
+const displayNameField = (defaultValue) => ({
+    type: String,
+    trim: true,
+    minlength: 1,
+    maxlength: DISPLAY_NAME_MAX_LENGTH,
+    default: defaultValue
+});
+
 // CompanySettings: the vendor's OWN store configuration - one document per
 // vendor, edited by the vendor's admin (unlike WebsiteMaster/CompanyMaster,
 // which only the platform owner changes).
@@ -106,6 +128,11 @@ const companySettingsSchema = new mongoose.Schema({
             default: DEFAULT_BILL_NUMBER_SETTINGS.allowSpecialCharacters
         }
     },
+
+    // Module display names (see MODULE_DISPLAY_NAMES above). Will be read by
+    // the Create Order module.
+    embroideryDisplayName: displayNameField('Embroidery'),
+    makkhiDisplayName: displayNameField('Makkhi'),
 
     ...auditFields
 }, {

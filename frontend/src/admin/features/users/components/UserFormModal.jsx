@@ -5,6 +5,7 @@ import InputField from '../../../../components/common/InputField/InputField';
 import Badge from '../../../../components/common/Badge/Badge';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import DatePicker from '../../../../components/common/DatePicker/DatePicker';
+import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import PermissionMatrix from '../../../../components/common/PermissionMatrix';
 import RoleAssignmentList from './RoleAssignmentList';
 import { PERMISSIONS, PERMISSION_LABELS } from '../../../modules/permissions';
@@ -99,6 +100,7 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRoles, setSelectedRoles] = useState(() => initialRoles(user));
   const [decisions, setDecisions] = useState(() => initialDecisions(user));
+  const [designationIds, setDesignationIds] = useState(() => (user?.designations || []).map((d) => d.designationId));
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -113,6 +115,18 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
   const today = options?.today || '';
   const granted = useMemo(() => grantedByRoles(selectedRoles, rolesById, today), [selectedRoles, rolesById, today]);
   const modules = useMemo(() => options?.modules || [], [options]);
+
+  // Designations (labels only - they give no access). Shown only while
+  // Designation Master is available. An inactive designation can't be newly
+  // given, but one the user already has stays listed so it can be kept or removed.
+  const designationsEnabled = !!options?.designationsEnabled;
+  const heldDesignationIds = useMemo(() => new Set((user?.designations || []).map((d) => d.designationId)), [user]);
+  const designationOptions = useMemo(
+    () => (options?.designations || [])
+      .filter((d) => d.status === 'A' || heldDesignationIds.has(d.designationId))
+      .map((d) => ({ value: d.designationId, label: d.status === 'A' ? d.name : `${d.name} (inactive)`, code: d.code })),
+    [options, heldDesignationIds]
+  );
 
   // A staff editor (grantable set) may only give what they hold.
   const grantable = options?.grantable ?? null;
@@ -189,18 +203,23 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
       phone_no: details.phone,
       ...(passwordEditable && password ? { password } : {}),
       ...buildAccessPayload(selectedRoles, decisions, granted, modules),
+      // Only while available - missing = the server keeps them as they are.
+      ...(designationsEnabled ? { designationIds } : {}),
     });
     setSaving(false);
     if (!result.success) {
       const fieldErrors = result.fieldErrors || {};
       const accessError = Object.entries(fieldErrors).find(([field]) => /^(roles|extraModules|revokedPermissions)/.test(field))?.[1];
-      const known = fieldErrors.name || fieldErrors.email || fieldErrors.phone_no || fieldErrors.password || accessError;
+      const designationError = Object.entries(fieldErrors).find(([field]) => field.startsWith('designationIds'))?.[1]
+        || (!Object.keys(fieldErrors).length && /designation/i.test(result.message || '') ? result.message : '');
+      const known = fieldErrors.name || fieldErrors.email || fieldErrors.phone_no || fieldErrors.password || accessError || designationError;
       setErrors({
         name: fieldErrors.name || '',
         email: fieldErrors.email || '',
         phone_no: fieldErrors.phone_no || '',
         password: fieldErrors.password || '',
         access: accessError || '',
+        designations: designationError || '',
         form: known ? '' : (result.message || 'Could not save the user.'),
       });
     }
@@ -321,6 +340,52 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : (
           <>
+            {/* Designations */}
+            {designationsEnabled && (
+              <section>
+                {designationOptions.length === 0 ? (
+                  <>
+                    <SectionTitle title="Designations" />
+                    <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
+                      No designations yet. Add them in Designation Master.
+                    </p>
+                  </>
+                ) : (
+                  <Dropdown
+                    id="user-designations"
+                    name="designationIds"
+                    label="Designations"
+                    placeholder="Select designations"
+                    options={designationOptions}
+                    value={designationIds}
+                    multiple
+                    searchable={designationOptions.length > 6}
+                    clearable={!readOnly}
+                    disabled={readOnly}
+                    error={errors.designations}
+                    helperText="Optional. The user's job titles - pick one or more. They don't change what the user can access."
+                    renderOption={(option, isSelected) => (
+                      <span className="flex w-full items-center justify-between gap-3">
+                        <span className="min-w-0 break-words">{option.label}</span>
+                        <span className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-xs text-gray-400">{option.code}</span>
+                          {isSelected && (
+                            <svg className="h-4 w-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
+                              <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                            </svg>
+                          )}
+                        </span>
+                      </span>
+                    )}
+                    onChange={(value) => {
+                      setDesignationIds(Array.isArray(value) ? value : []);
+                      clearError('designations');
+                    }}
+                  />
+                )}
+              </section>
+            )}
+
             {/* Roles */}
             <section>
               <SectionTitle

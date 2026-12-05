@@ -346,6 +346,26 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Flow Master
 
+    // Designation Master
+    // No defaults on purpose: the platform owner sets both per vendor. A
+    // CompanyMaster without them = feature off and a limit of 0.
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its designations - no create / update / move / status /
+    // delete. Giving existing designations to users (Users module) still works.
+    isDesignationMasterFeatureOn: {
+        type: Boolean
+    },
+    // Most designations (active + inactive) this vendor may have. null = no limit.
+    numberOfDesignationAllowed: {
+        type: Number,
+        min: 0,
+        validate: {
+            validator: (value) => value === null || value === undefined || Number.isInteger(value),
+            message: 'numberOfDesignationAllowed must be a whole number.'
+        }
+    },
+    // End of Designation Master
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // <area>Service: the provider this vendor chose for that area. null = the
     // website's main<Area>Service (with the platform's account). Ignored when

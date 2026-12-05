@@ -70,7 +70,9 @@ runSeed('seedVendor', async () => {
                 numberOfMakkhiAllowed: 10,
                 isFlowMasterFeatureOn: true,
                 numberOfFlowsAllowed: 10,
-                numberOfStepsAllowedInFlow: 30
+                numberOfStepsAllowedInFlow: 30,
+                isDesignationMasterFeatureOn: true,
+                numberOfDesignationAllowed: 5
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

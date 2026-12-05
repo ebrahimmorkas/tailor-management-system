@@ -79,7 +79,8 @@ const MODULE_FEATURE_FLAG = {
     EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
     MAKKHI_MASTER: 'isMakkhiMasterFeatureOn',
     FLOW_MASTER: 'isFlowMasterFeatureOn',
-    DESIGNATION_MASTER: 'isDesignationMasterFeatureOn'
+    DESIGNATION_MASTER: 'isDesignationMasterFeatureOn',
+    ORDERS: 'isOrderFeatureOn'
 };
 
 // Flags that gate only WRITING in a module - reading it never depends on

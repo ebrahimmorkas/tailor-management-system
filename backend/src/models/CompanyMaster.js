@@ -377,6 +377,28 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Designation Master
 
+    // Orders
+    // No defaults on purpose (same as Designation Master): the platform owner
+    // sets both per vendor. A CompanyMaster without them = feature off and a
+    // limit of 0.
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its orders - no new order (the Create Order screen is
+    // refused).
+    isOrderFeatureOn: {
+        type: Boolean
+    },
+    // Most orders (active + inactive) this vendor may have. null = no limit.
+    // Enforced once orders are saved.
+    numberOfOrdersAllowed: {
+        type: Number,
+        min: 0,
+        validate: {
+            validator: (value) => value === null || value === undefined || Number.isInteger(value),
+            message: 'numberOfOrdersAllowed must be a whole number.'
+        }
+    },
+    // End of Orders
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // <area>Service: the provider this vendor chose for that area. null = the
     // website's main<Area>Service (with the platform's account). Ignored when

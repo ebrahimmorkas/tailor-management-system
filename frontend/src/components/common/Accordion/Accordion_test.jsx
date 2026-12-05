@@ -63,6 +63,37 @@ const AccordionTest = () => {
           />
         </section>
 
+        {/* Header actions */}
+        <section className="bg-white rounded-xl shadow-md p-8">
+          <h2 className="text-2xl font-bold text-gray-900 mb-6">Header Actions + Rich Titles</h2>
+          <p className="text-sm text-gray-600 mb-4">
+            Buttons passed as <code>actions</code> sit beside the toggle (never inside it). Closed panels are inert.
+          </p>
+          <Accordion
+            id="accordion-actions-demo"
+            allowMultiple
+            variant="separated"
+            itemClassName="bg-white shadow-sm"
+            panelClassName="border-t border-gray-100 p-4 text-sm text-gray-600"
+            defaultOpenKeys={['one']}
+            items={['one', 'two'].map((key, index) => ({
+              key,
+              title: (
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate font-semibold text-gray-900">Item {index + 1}</span>
+                  <span className="text-xs font-normal text-gray-500">A short summary line</span>
+                </span>
+              ),
+              actions: (
+                <button type="button" className="rounded-md px-2 py-1 text-xs text-red-600 hover:bg-red-50">
+                  Remove
+                </button>
+              ),
+              content: <input className="w-full rounded-lg border border-gray-300 px-3 py-2" placeholder="Not reachable by Tab when closed" />,
+            }))}
+          />
+        </section>
+
         {/* Controlled */}
         <section className="bg-white rounded-xl shadow-md p-8">
           <h2 className="text-2xl font-bold text-gray-900 mb-6">Controlled</h2>

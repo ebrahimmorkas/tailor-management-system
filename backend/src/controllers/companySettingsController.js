@@ -26,7 +26,35 @@ const updateBillNumberSettings = async (req, res) => {
     }
 };
 
+const getModuleDisplayNames = async (req, res) => {
+    try {
+        const result = await companySettingsService.fetchModuleDisplayNames(req.companyMasterData, req.websiteMasterData, req.companySettingsData);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: getModuleDisplayNames - Exception while fetching display names', { error });
+    }
+};
+
+const updateModuleDisplayNames = async (req, res) => {
+    try {
+        const result = await companySettingsService.updateModuleDisplayNames(
+            req.vendorId, req.companyMasterData, req.websiteMasterData, req.body, req.user._id
+        );
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: updateModuleDisplayNames - Exception while saving display names', { error });
+    }
+};
+
 export default {
     getBillNumberSettings,
-    updateBillNumberSettings
+    updateBillNumberSettings,
+    getModuleDisplayNames,
+    updateModuleDisplayNames
 };

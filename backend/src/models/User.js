@@ -12,6 +12,10 @@ export const USER_NAME_MAX_LENGTH = 50;
 // checked by the Users service.
 export const USER_ROLES_MAX = 50;
 export const USER_EXTRA_MODULES_MAX = 50;
+// Designations one user may hold. The vendor's real cap is how many
+// designations it has (CompanyMaster.numberOfDesignationAllowed); this only
+// stops an oversized document.
+export const USER_DESIGNATIONS_MAX = 200;
 // CompanyMaster defaults - also used for a CompanyMaster written before these
 // fields existed (field missing).
 export const DEFAULT_USERS_ALLOWED = 5;
@@ -159,6 +163,14 @@ const userSchema = new mongoose.Schema({
         _id: false,
         validate: maxEntries(USER_EXTRA_MODULES_MAX, 'extra modules')
     },
+    // Designation Master designations (job titles) of a staff user - labels
+    // only, they give no permissions. Never set for the owner. A deleted
+    // designation is pulled from here; an inactive one is kept.
+    designationIds: {
+        type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'DesignationMaster' }],
+        default: [],
+        validate: maxEntries(USER_DESIGNATIONS_MAX, 'designations')
+    },
     // When the user last signed in, or came back with a still logged-in
     // session (authService.refreshAccessToken, at most once per
     // LAST_LOGIN_TOUCH_INTERVAL_MS). null = never logged in.
@@ -192,6 +204,12 @@ userSchema.index({ vendorId: 1, role: 1, status: 1, createdAt: -1 });
 userSchema.index(
     { vendorId: 1, 'roles.roleId': 1 },
     { partialFilterExpression: { 'roles.0': { $exists: true } } }
+);
+// "Which users have this designation" (Users filter, Designation Master
+// warnings, designation delete). Partial: users without one cost no index space.
+userSchema.index(
+    { vendorId: 1, designationIds: 1 },
+    { partialFilterExpression: { 'designationIds.0': { $exists: true } } }
 );
 
 export default mongoose.model('User', userSchema);

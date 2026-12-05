@@ -132,6 +132,14 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Designation Master
+    // No default on purpose (set by the platform owner; missing = off).
+    // Off here = the Designation Master module is unavailable to every vendor:
+    // no read, no write, and the designation field is hidden in Users.
+    isDesignationMasterFeatureOn: {
+        type: Boolean
+    },
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // main<Area>Service: the website's default provider, used (with the
     // platform's own .env account) when a vendor has chosen none, or for

@@ -11,6 +11,7 @@ import {
   EmbroideryIcon,
   MakkhiIcon,
   FlowIcon,
+  DesignationIcon,
 } from './icons';
 
 // moduleCode ties each nav item to its backend ModuleMaster.code (see
@@ -30,6 +31,7 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'flowMaster', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
   { key: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
   { key: 'roleMaster', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
+  { key: 'designationMaster', label: 'Designation Master', icon: DesignationIcon, moduleCode: 'DESIGNATION_MASTER' },
   { key: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
   { key: 'companySettings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];

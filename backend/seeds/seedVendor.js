@@ -73,7 +73,9 @@ runSeed('seedVendor', async () => {
                 numberOfFlowsAllowed: 10,
                 numberOfStepsAllowedInFlow: 30,
                 isDesignationMasterFeatureOn: true,
-                numberOfDesignationAllowed: 5
+                numberOfDesignationAllowed: 5,
+                isOrderFeatureOn: true,
+                numberOfOrdersAllowed: UNLIMITED
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

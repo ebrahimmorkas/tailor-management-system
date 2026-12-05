@@ -21,6 +21,7 @@ import EmbroideryMasterPage from './features/embroideryMaster/pages/EmbroideryMa
 import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
 import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
 import DesignationMasterPage from './features/designationMaster/pages/DesignationMasterPage';
+import CreateOrderPage from './features/orders/pages/CreateOrderPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const ADMIN_BASE_PATH = '/admin';
@@ -41,6 +42,21 @@ const FullScreenSpinner = () => (
     <Spinner size="lg" />
   </div>
 );
+
+// Pages with their own sub pages (/admin/<path>/<sub path>). Every other page
+// has none - a sub path there is "not found".
+// Orders: /admin/orders/new takes an order; /admin/orders opens it until the
+// orders list is built.
+const ORDERS_NEW_PATH = 'new';
+const renderSubPage = (page, subPath, onNotFound) => {
+  if (page === 'orders') {
+    if (!subPath) return <Navigate to={`${adminPageUrl('orders')}/${ORDERS_NEW_PATH}`} replace />;
+    if (subPath === ORDERS_NEW_PATH) return <CreateOrderPage />;
+  }
+  return <NotFoundPage onGoHome={onNotFound} />;
+};
+
+const PAGES_WITH_SUB_PAGES = new Set(['orders']);
 
 const renderPage = (page) => {
   switch (page) {
@@ -64,7 +80,6 @@ const renderPage = (page) => {
       return <UsersPage />;
     case 'companySettings':
       return <CompanySettingsPage />;
-    // case 'orders': return <OrdersPage />;
     default:
       return (
         <EmptyState
@@ -88,7 +103,7 @@ const renderPage = (page) => {
 const AdminShell = ({ user, onLogout }) => {
   const access = useModuleAccessState();
   const navigate = useNavigate();
-  const { pagePath } = useParams();
+  const { pagePath, '*': subPath = '' } = useParams();
   const navItems = filterNavItemsByAssignedModules(DEFAULT_NAV_ITEMS, access.status === 'ready' ? access.assignedCodes : null);
   const firstAllowedPage = navItems[0]?.key ?? null;
   const activePage = pagePath ? KEY_BY_PATH[pagePath] || null : null;
@@ -129,10 +144,14 @@ const AdminShell = ({ user, onLogout }) => {
         onLogout={onLogout}
       />
       <div className="flex-1 min-w-0">
-        <ErrorBoundary resetKey={pagePath} homePath={ADMIN_BASE_PATH}>
+        <ErrorBoundary resetKey={`${pagePath}/${subPath}`} homePath={ADMIN_BASE_PATH}>
           {!activePage ? (
             <NotFoundPage onGoHome={() => navigate(ADMIN_BASE_PATH)} />
-          ) : isActivePageAllowed ? renderPage(activePage) : (
+          ) : isActivePageAllowed ? (
+            PAGES_WITH_SUB_PAGES.has(activePage) || subPath
+              ? renderSubPage(activePage, subPath.replace(/\/+$/, ''), () => navigate(ADMIN_BASE_PATH))
+              : renderPage(activePage)
+          ) : (
             <AccessState
               variant="denied"
               actions={firstAllowedPage && <Button onClick={() => goTo(firstAllowedPage)}>Go to {PAGE_LABELS[firstAllowedPage] || 'home'}</Button>}
@@ -171,7 +190,7 @@ function AdminApp() {
     <ModuleAccessProvider enabled userKey={user?._id}>
       <Routes>
         <Route index element={shell} />
-        <Route path=":pagePath" element={shell} />
+        <Route path=":pagePath/*" element={shell} />
         <Route path="*" element={<Navigate to={ADMIN_BASE_PATH} replace />} />
       </Routes>
     </ModuleAccessProvider>

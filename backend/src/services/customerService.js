@@ -244,6 +244,30 @@ const fetchCustomers = async (vendorId, companyMasterData, companySettingsData, 
     }
 };
 
+// Customer picker of another module (Create Order): a few ACTIVE customers
+// matching the term, A-Z - or the newest ones while nothing is typed. Only
+// what the picker shows; served by the same per-field indexes as the list.
+const PICKER_PROJECTION = { name: 1, phoneNumber: 1, whatsappNumber: 1, email: 1, billNumber: 1 };
+const searchCustomersForPicker = async (vendorId, companyMasterData, { search, searchMode, limit }) => {
+    try {
+        const showIts = isItsEnabled(companyMasterData);
+        const searchFilter = buildSearchFilter(search, searchMode, showIts);
+        if (searchFilter === null) {
+            return common.returnResult(true, 200, 'Customers fetched successfully', { customers: [] });
+        }
+        const customers = await Customer.find(
+            { ...searchFilter, vendorId, status: 'A' },
+            showIts ? { ...PICKER_PROJECTION, itsNumber: 1 } : PICKER_PROJECTION
+        )
+            .sort(search ? SORTS.nameAsc : SORTS.newest)
+            .limit(limit)
+            .lean();
+        return common.returnResult(true, 200, 'Customers fetched successfully', { customers });
+    } catch (err) {
+        throw err;
+    }
+};
+
 const fetchCustomerById = async (vendorId, companyMasterData, id) => {
     try {
         const showIts = isItsEnabled(companyMasterData);
@@ -447,6 +471,8 @@ const deleteCustomer = async (vendorId, id, userId) => {
 
 export default {
     fetchUsage,
+    buildFormConfig,
+    searchCustomersForPicker,
     fetchCustomers,
     fetchCustomerById,
     createCustomer,

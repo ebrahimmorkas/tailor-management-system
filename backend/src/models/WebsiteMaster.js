@@ -135,6 +135,14 @@ const websiteMasterSchema = new mongoose.Schema({
         type: Boolean
     },
 
+    // Orders
+    // No default on purpose (set by the platform owner; missing = off).
+    // Off here = the Orders module is unavailable to every vendor: no read,
+    // no write.
+    isOrderFeatureOn: {
+        type: Boolean
+    },
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // main<Area>Service: the website's default provider, used (with the
     // platform's own .env account) when a vendor has chosen none, or for

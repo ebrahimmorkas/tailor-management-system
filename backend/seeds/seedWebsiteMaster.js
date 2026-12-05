@@ -57,6 +57,9 @@ const WEBSITE_MASTER = {
     // Designation Master
     isDesignationMasterFeatureOn: true,
 
+    // Orders
+    isOrderFeatureOn: true,
+
     // Storage: every vendor without a provider of their own uses this
     // server's disk until a cloud account is set up in .env.
     mainImageService: STORAGE_PROVIDERS.LOCAL,

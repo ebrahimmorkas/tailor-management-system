@@ -1,0 +1,545 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as api from '../api/ordersApi';
+import ClothSection, { ClothSectionTitle } from '../components/ClothSection';
+import { clothColorAt } from '../orderColors';
+import CustomerPicker from '../../customers/components/CustomerPicker';
+import {
+  createSection,
+  withSubTypes,
+  sectionHasData,
+  blockHasData,
+  setHasData,
+  setHasMeasurements,
+  sanitizeQuantity,
+  sanitizePrice,
+  sanitizeDescription,
+  sectionTotals,
+  sectionHasErrors,
+  sectionHasTags,
+  DESIGN_KINDS,
+  DESIGN_KIND_BY_KEY,
+  formatAmount,
+} from '../orderForm';
+import Dropdown from '../../../../components/common/DropDown/Dropdown';
+import Button from '../../../../components/common/Buttons/Button';
+import Accordion from '../../../../components/common/Accordion/Accordion';
+import Tooltip from '../../../../components/common/Tooltip/Tooltip';
+import { DeleteIcon } from '../../../../components/common/tables/actionIcons';
+import Alert from '../../../../components/common/Alert/Alert';
+import Spinner from '../../../../components/common/Spinner/Spinner';
+import EmptyState from '../../../../components/common/EmptyState/EmptyState';
+import AccessState from '../../../../components/common/AccessState';
+import ConfirmDialog from '../../../../components/common/ConfirmDialog';
+import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
+
+const TAG_FIELDS = new Set(DESIGN_KINDS.map((design) => design.field));
+
+const listNames = (names) => (names.length <= 1
+  ? names.join('')
+  : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);
+
+const Panel = ({ title, description, children }) => (
+  <section className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm sm:p-5">
+    <div className="mb-3">
+      <h2 className="text-base font-semibold text-gray-900">{title}</h2>
+      {description && <p className="text-sm text-gray-500">{description}</p>}
+    </div>
+    {children}
+  </section>
+);
+
+/**
+ * Create Order (part 1 - nothing is saved yet):
+ *   1. the customer - picked from Customers, or added here (saved at once);
+ *   2. the clothes - several Types of Clothes at once; one accordion item per
+ *      cloth, in the order they were picked (several can be open; a newly
+ *      added cloth opens);
+ *   3. per cloth - its sub types (the first pre-selected) and a block per
+ *      selected sub type (or one block when the cloth has no sub types);
+ *   4. per block - one or more measurement sets ("2 kurtas this size, 1
+ *      that size"), each with quantity (required), price for one piece
+ *      (optional), every Measurement Master field and a description; a set
+ *      can copy another set's measurements. Sub type quantity / amount and
+ *      the cloth's total quantity / subtotal are worked out, never typed.
+ *   5. per cloth - "Include Embroidery / Makkhi" (when that master is
+ *      assigned, whatever its flags); then each set can tag designs with how
+ *      many of its pieces use each (a piece has at most one of each kind).
+ *      Unticking asks, then only hides the tags.
+ * Cloths and their sub types share a colour; sub types are labelled as such.
+ * Removing a cloth, sub type or set that has typed data asks first, and so
+ * does copying over measurements already typed.
+ */
+const CreateOrderPage = () => {
+  const access = useModuleAccess('ORDERS');
+  const canCreate = access.can('create');
+
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [customer, setCustomer] = useState(null);
+  const [selectedTypeIds, setSelectedTypeIds] = useState([]);
+  const [sections, setSections] = useState({});
+  const [openTypeIds, setOpenTypeIds] = useState([]);
+  // What waits for "are you sure?":
+  //   { kind: 'types', nextIds, names } | { kind: 'subTypes', typeId, nextIds, names }
+  //   { kind: 'set', typeId, blockKey, setId, names }
+  //   { kind: 'copy', typeId, blockKey, targetSetId, sourceSetId, targetName, sourceName }
+  //   { kind: 'include', typeId, designKind }
+  const [pendingRemoval, setPendingRemoval] = useState(null);
+
+  // Latest form state for the handlers below, which stay stable (so typing in
+  // one section never re-renders the others).
+  const latest = useRef({ selectedTypeIds, sections });
+  useEffect(() => {
+    latest.current = { selectedTypeIds, sections };
+  }, [selectedTypeIds, sections]);
+
+  useEffect(() => {
+    if (!canCreate || access.readOnly) {
+      setLoading(false);
+      return undefined;
+    }
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError('');
+    api.getOrderFormData(controller.signal)
+      .then((result) => {
+        setData(result);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        setLoadError(err?.message || 'Could not load the order form.');
+        setLoading(false);
+      });
+    return () => controller.abort();
+  }, [canCreate, access.readOnly, reloadKey]);
+
+  const clothTypes = useMemo(() => data?.clothTypes || [], [data]);
+  const typeById = useMemo(() => new Map(clothTypes.map((type) => [type._id, type])), [clothTypes]);
+  const subTypesEnabled = !!data?.features?.subTypes;
+  const limits = data?.limits;
+  const measurementFields = useMemo(
+    () => (data?.measurements || []).map((m) => ({ key: m._id, label: m.name, placeholder: m.code })),
+    [data]
+  );
+  const designsAvailable = useMemo(
+    () => ({ embroidery: !!data?.features?.embroidery, makkhi: !!data?.features?.makkhi }),
+    [data]
+  );
+  // { embroidery: { items, byId }, makkhi: { items, byId } } - stable while the data is.
+  const designCatalog = useMemo(() => {
+    const catalogOf = (items = []) => ({ items, byId: new Map(items.map((item) => [item._id, item])) });
+    return { embroidery: catalogOf(data?.embroideries), makkhi: catalogOf(data?.makkhis) };
+  }, [data]);
+  const clothOptions = useMemo(() => clothTypes.map((type) => ({ value: type._id, label: type.name })), [clothTypes]);
+
+  // --- Clothes ------------------------------------------------------------
+  const applyTypes = useCallback((nextIds) => {
+    const previousIds = latest.current.selectedTypeIds;
+    const added = nextIds.filter((id) => !previousIds.includes(id));
+    setSelectedTypeIds(nextIds);
+    // Newly added clothes open; removed ones leave the open list.
+    setOpenTypeIds((prev) => [...prev.filter((id) => nextIds.includes(id)), ...added]);
+    setSections((prev) => {
+      const next = {};
+      nextIds.forEach((id) => {
+        next[id] = prev[id] || createSection(typeById.get(id), subTypesEnabled);
+      });
+      return next;
+    });
+  }, [typeById, subTypesEnabled]);
+
+  const requestTypes = useCallback((nextIds) => {
+    const { selectedTypeIds: current, sections: currentSections } = latest.current;
+    const filledRemoved = current.filter((id) => !nextIds.includes(id) && sectionHasData(currentSections[id]));
+    if (filledRemoved.length) {
+      setPendingRemoval({ kind: 'types', nextIds, names: filledRemoved.map((id) => typeById.get(id)?.name || 'this cloth') });
+    } else {
+      applyTypes(nextIds);
+    }
+  }, [applyTypes, typeById]);
+
+  const removeType = useCallback((typeId) => {
+    requestTypes(latest.current.selectedTypeIds.filter((id) => id !== typeId));
+  }, [requestTypes]);
+
+  // --- Sub types ----------------------------------------------------------
+  const applySubTypes = useCallback((typeId, nextIds) => {
+    setSections((prev) => {
+      const section = prev[typeId];
+      if (!section) return prev;
+      return { ...prev, [typeId]: withSubTypes(section, nextIds) };
+    });
+  }, []);
+
+  const requestSubTypes = useCallback((typeId, nextIds) => {
+    const section = latest.current.sections[typeId];
+    if (!section) return;
+    const filledRemoved = section.subTypeIds.filter((id) => !nextIds.includes(id) && blockHasData(section.blocks[id]));
+    if (filledRemoved.length) {
+      const subTypeNames = new Map((typeById.get(typeId)?.subTypes || []).map((s) => [s._id, s.name]));
+      setPendingRemoval({ kind: 'subTypes', typeId, nextIds, names: filledRemoved.map((id) => subTypeNames.get(id) || 'this sub type') });
+    } else {
+      applySubTypes(typeId, nextIds);
+    }
+  }, [applySubTypes, typeById]);
+
+  const removeSubType = useCallback((typeId, subTypeId) => {
+    const section = latest.current.sections[typeId];
+    if (section) requestSubTypes(typeId, section.subTypeIds.filter((id) => id !== subTypeId));
+  }, [requestSubTypes]);
+
+  // --- Values -------------------------------------------------------------
+  // Replaces one block of one section (nothing else changes identity).
+  const updateBlock = useCallback((typeId, blockKey, update) => {
+    setSections((prev) => {
+      const section = prev[typeId];
+      const block = section?.blocks[blockKey];
+      if (!block) return prev;
+      return { ...prev, [typeId]: { ...section, blocks: { ...section.blocks, [blockKey]: update(block) } } };
+    });
+  }, []);
+
+  // Replaces one set of one block (nothing else changes identity).
+  const updateSet = useCallback((typeId, blockKey, setId, update) => {
+    updateBlock(typeId, blockKey, (block) => ({
+      ...block,
+      sets: block.sets.map((set) => (set.id === setId ? update(set) : set)),
+    }));
+  }, [updateBlock]);
+
+  const changeSetValue = useCallback((typeId, blockKey, setId, measurementId, value) => {
+    if (!limits) return;
+    const text = value.slice(0, limits.measurementValueMaxLength);
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, values: { ...set.values, [measurementId]: text } }));
+  }, [limits, updateSet]);
+
+  const changeSetField = useCallback((typeId, blockKey, setId, field, rawValue) => {
+    if (!limits) return;
+    let value;
+    if (field === 'quantity') value = sanitizeQuantity(rawValue, limits);
+    else if (field === 'price') value = sanitizePrice(rawValue, limits);
+    else if (field === 'description') value = sanitizeDescription(rawValue, limits);
+    else return;
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: value }));
+  }, [limits, updateSet]);
+
+  // --- Embroidery / Makkhi ------------------------------------------------
+  const applyInclude = useCallback((typeId, designKind, checked) => {
+    const { includeKey } = DESIGN_KIND_BY_KEY[designKind];
+    setSections((prev) => (prev[typeId] ? { ...prev, [typeId]: { ...prev[typeId], [includeKey]: checked } } : prev));
+  }, []);
+
+  // Unticking with tags asks first - and then only hides them.
+  const requestInclude = useCallback((typeId, designKind, checked) => {
+    if (!DESIGN_KIND_BY_KEY[designKind]) return;
+    const section = latest.current.sections[typeId];
+    if (!section) return;
+    if (!checked && sectionHasTags(section, designKind)) setPendingRemoval({ kind: 'include', typeId, designKind });
+    else applyInclude(typeId, designKind, checked);
+  }, [applyInclude]);
+
+  const changeTags = useCallback((typeId, blockKey, setId, field, tags) => {
+    if (!TAG_FIELDS.has(field)) return;
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: tags }));
+  }, [updateSet]);
+
+  // --- Measurement sets ---------------------------------------------------
+  const addSet = useCallback((typeId, blockKey, newSet) => {
+    if (!limits) return;
+    updateBlock(typeId, blockKey, (block) => (
+      block.sets.length >= limits.measurementSetsMax ? block : { ...block, sets: [...block.sets, newSet] }
+    ));
+  }, [limits, updateBlock]);
+
+  // Always keeps at least one set.
+  const applyRemoveSet = useCallback((typeId, blockKey, setId) => {
+    updateBlock(typeId, blockKey, (block) => (
+      block.sets.length <= 1 ? block : { ...block, sets: block.sets.filter((set) => set.id !== setId) }
+    ));
+  }, [updateBlock]);
+
+  const requestRemoveSet = useCallback((typeId, blockKey, setId, label) => {
+    const set = latest.current.sections[typeId]?.blocks[blockKey]?.sets.find((s) => s.id === setId);
+    if (!set) return;
+    if (setHasData(set)) setPendingRemoval({ kind: 'set', typeId, blockKey, setId, names: [label] });
+    else applyRemoveSet(typeId, blockKey, setId);
+  }, [applyRemoveSet]);
+
+  // Copies the measurements only (not quantity, price or description).
+  const applyCopySet = useCallback((typeId, blockKey, targetSetId, sourceSetId) => {
+    updateBlock(typeId, blockKey, (block) => {
+      const source = block.sets.find((set) => set.id === sourceSetId);
+      if (!source) return block;
+      return {
+        ...block,
+        sets: block.sets.map((set) => (set.id === targetSetId ? { ...set, values: { ...source.values } } : set)),
+      };
+    });
+  }, [updateBlock]);
+
+  const requestCopySet = useCallback((typeId, blockKey, targetSetId, sourceSetId) => {
+    const sets = latest.current.sections[typeId]?.blocks[blockKey]?.sets || [];
+    const targetIndex = sets.findIndex((set) => set.id === targetSetId);
+    const sourceIndex = sets.findIndex((set) => set.id === sourceSetId);
+    if (targetIndex < 0 || sourceIndex < 0) return;
+    if (setHasMeasurements(sets[targetIndex])) {
+      setPendingRemoval({
+        kind: 'copy',
+        typeId,
+        blockKey,
+        targetSetId,
+        sourceSetId,
+        targetName: `Measurement ${targetIndex + 1}`,
+        sourceName: `Measurement ${sourceIndex + 1}`,
+      });
+    } else {
+      applyCopySet(typeId, blockKey, targetSetId, sourceSetId);
+    }
+  }, [applyCopySet]);
+
+  // Per cloth: total quantity, subtotal (cents) and whether something needs fixing.
+  const sectionSummaries = useMemo(() => {
+    const summaries = {};
+    if (!limits) return summaries;
+    Object.entries(sections).forEach(([typeId, section]) => {
+      summaries[typeId] = { ...sectionTotals(section), hasErrors: sectionHasErrors(section, limits, designsAvailable) };
+    });
+    return summaries;
+  }, [sections, limits, designsAvailable]);
+
+  const confirmRemoval = () => {
+    const pending = pendingRemoval;
+    setPendingRemoval(null);
+    if (!pending) return;
+    if (pending.kind === 'types') applyTypes(pending.nextIds);
+    else if (pending.kind === 'subTypes') applySubTypes(pending.typeId, pending.nextIds);
+    else if (pending.kind === 'set') applyRemoveSet(pending.typeId, pending.blockKey, pending.setId);
+    else if (pending.kind === 'copy') applyCopySet(pending.typeId, pending.blockKey, pending.targetSetId, pending.sourceSetId);
+    else if (pending.kind === 'include') applyInclude(pending.typeId, pending.designKind, false);
+  };
+
+  const dialog = (() => {
+    if (!pendingRemoval) return { title: '', message: '', confirmLabel: 'Remove', variant: 'danger' };
+    if (pendingRemoval.kind === 'copy') {
+      return {
+        title: 'Replace measurements?',
+        message: `The measurements typed in ${pendingRemoval.targetName} will be replaced with those of ${pendingRemoval.sourceName}. Quantity, price and description stay as they are.`,
+        confirmLabel: 'Replace',
+        variant: 'warning',
+      };
+    }
+    if (pendingRemoval.kind === 'include') {
+      const { label } = DESIGN_KIND_BY_KEY[pendingRemoval.designKind];
+      return {
+        title: `Hide ${label}?`,
+        message: `The ${label.toLowerCase()} tagged on this cloth will be hidden and not counted. Nothing is deleted - tick “Include ${label}” again to bring it back.`,
+        confirmLabel: 'Hide',
+        variant: 'warning',
+      };
+    }
+    const titles = { types: 'Remove cloth?', subTypes: 'Remove sub type?', set: 'Remove measurement?' };
+    return {
+      title: titles[pendingRemoval.kind],
+      message: `The details entered for ${listNames(pendingRemoval.names)} will be discarded.`,
+      confirmLabel: 'Remove',
+      variant: 'danger',
+    };
+  })();
+
+  // --- Render -------------------------------------------------------------
+  if (!canCreate) {
+    return (
+      <AccessState
+        variant="denied"
+        description="You do not have permission to take new orders. Please contact your administrator."
+        className="max-w-3xl mx-auto p-6"
+      />
+    );
+  }
+
+  const header = (
+    <div>
+      <h1 className="text-xl font-semibold text-gray-900">New order</h1>
+      <p className="text-sm text-gray-500">Choose the customer and the clothes, then enter the measurements for each.</p>
+    </div>
+  );
+
+  if (access.readOnly) {
+    return (
+      <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
+        {header}
+        <Alert variant="warning" title="Orders is read-only for your account">
+          New orders cannot be taken right now. Please contact support to turn Orders on.
+        </Alert>
+      </div>
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="flex justify-center py-24">
+        <Spinner size="lg" label="Loading the order form" />
+      </div>
+    );
+  }
+
+  if (loadError || !data) {
+    return (
+      <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
+        {header}
+        <EmptyState
+          title="Could not load the order form"
+          description={loadError || 'Something went wrong. Please try again.'}
+          action={<Button onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>}
+        />
+      </div>
+    );
+  }
+
+  const { features } = data;
+  let totalQuantity = 0;
+  let grandTotalCents = 0;
+  const accordionItems = [];
+  selectedTypeIds.forEach((typeId, index) => {
+    const clothType = typeById.get(typeId);
+    const section = sections[typeId];
+    const summary = sectionSummaries[typeId];
+    if (!clothType || !section || !summary) return;
+    totalQuantity += summary.quantity;
+    grandTotalCents += summary.amountCents;
+    const showSubTypes = subTypesEnabled && clothType.subTypes.length > 0;
+    const color = clothColorAt(index);
+    accordionItems.push({
+      key: typeId,
+      className: `border-l-4 ${color.edge}`,
+      title: (
+        <ClothSectionTitle
+          position={index + 1}
+          color={color}
+          name={clothType.name}
+          subTypeCount={showSubTypes ? section.subTypeIds.length : null}
+          totalQuantity={summary.quantity}
+          subtotalCents={summary.amountCents}
+          hasErrors={summary.hasErrors}
+        />
+      ),
+      actions: (
+        <Tooltip content={`Remove ${clothType.name}`} portal>
+          <Button variant="ghost" size="sm" isIconOnly ariaLabel={`Remove ${clothType.name}`} onClick={() => removeType(typeId)}>
+            <DeleteIcon />
+          </Button>
+        </Tooltip>
+      ),
+      content: (
+        <ClothSection
+          position={index + 1}
+          color={color}
+          clothType={clothType}
+          section={section}
+          totalQuantity={summary.quantity}
+          subtotalCents={summary.amountCents}
+          measurementFields={measurementFields}
+          subTypesEnabled={subTypesEnabled}
+          embroideryAvailable={designsAvailable.embroidery}
+          makkhiAvailable={designsAvailable.makkhi}
+          designCatalog={designCatalog}
+          limits={limits}
+          onIncludeChange={requestInclude}
+          onTagsChange={changeTags}
+          onSubTypesChange={requestSubTypes}
+          onRemoveSubType={removeSubType}
+          onSetValue={changeSetValue}
+          onSetField={changeSetField}
+          onAddSet={addSet}
+          onRemoveSet={requestRemoveSet}
+          onCopySet={requestCopySet}
+        />
+      ),
+    });
+  });
+
+  return (
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
+      {header}
+
+      <Panel title="Customer" description="Search an existing customer, or add a new one.">
+        {features.customers.search ? (
+          <CustomerPicker
+            id="order-customer"
+            label=""
+            value={customer}
+            onChange={setCustomer}
+            searchCustomers={api.searchCustomers}
+            createCustomer={api.createCustomer}
+            canCreate={features.customers.create}
+            config={data.customerConfig}
+          />
+        ) : (
+          <Alert variant="info">The Customers module is not available for your account, so a customer cannot be chosen.</Alert>
+        )}
+      </Panel>
+
+      <Panel title="Clothes" description="Select every cloth to stitch - a section opens below for each one.">
+        {!features.clothTypes ? (
+          <Alert variant="info">The Types of Clothes module is not available for your account.</Alert>
+        ) : clothTypes.length === 0 ? (
+          <Alert variant="warning">There are no active types of clothes yet. Add them in Types of Clothes first.</Alert>
+        ) : (
+          <Dropdown
+            id="order-clothes"
+            multiple
+            searchable
+            clearable
+            options={clothOptions}
+            value={selectedTypeIds}
+            onChange={(ids) => requestTypes(ids)}
+            placeholder="Select clothes"
+          />
+        )}
+        {features.clothTypes && !features.measurements && (
+          <p className="mt-3 text-sm text-gray-500">Measurement Master is not available for your account, so no measurement fields are shown.</p>
+        )}
+      </Panel>
+
+      {accordionItems.length > 0 && (
+        <div className="space-y-4">
+          <Accordion
+            id="order-clothes"
+            items={accordionItems}
+            openKeys={openTypeIds}
+            onChange={setOpenTypeIds}
+            allowMultiple
+            variant="separated"
+            itemClassName="bg-white shadow-sm"
+            panelClassName="border-t border-gray-100 p-4 sm:p-5"
+          />
+
+          <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+            <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span><span className="font-semibold text-gray-900">{accordionItems.length}</span> cloth{accordionItems.length === 1 ? '' : 'es'}</span>
+              <span>Total quantity <span className="font-semibold text-gray-900 tabular-nums">{totalQuantity}</span></span>
+              <span>Grand total <span className="font-semibold text-blue-700 tabular-nums">{formatAmount(grandTotalCents)}</span></span>
+            </span>
+            <span className="text-gray-500">{customer ? `For ${customer.name || `Bill ${customer.billNumber}`}` : 'No customer chosen yet'}</span>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        isOpen={!!pendingRemoval}
+        title={dialog.title}
+        message={dialog.message}
+        confirmLabel={dialog.confirmLabel}
+        variant={dialog.variant}
+        onConfirm={confirmRemoval}
+        onCancel={() => setPendingRemoval(null)}
+      />
+    </div>
+  );
+};
+
+export default CreateOrderPage;

@@ -5,7 +5,7 @@ import InputField from '../../../../components/common/InputField/InputField';
 import Checkbox from '../../../../components/common/Checkbox/Checkbox';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import { RadioGroup } from '../../../../components/common/Radio';
-import { useToast } from '../../../../components/common/Toast';
+import { useToast, useErrorToast } from '../../../../components/common/Toast';
 
 // Same bounds as backend models/CompanySettings.js.
 const LENGTH_MIN = 1;
@@ -52,6 +52,7 @@ const validate = (s) => {
  */
 const BillNumberSettingsCard = ({ readOnly = false }) => {
   const toast = useToast();
+  const toastErrors = useErrorToast();
   const [settings, setSettings] = useState(null);
   const [saved, setSaved] = useState(null);
   const [errors, setErrors] = useState({});
@@ -97,6 +98,7 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
     const clientErrors = validate(settings);
     if (Object.keys(clientErrors).length) {
       setErrors(clientErrors);
+      toastErrors(clientErrors);
       return;
     }
     setSaving(true);
@@ -115,7 +117,7 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
         if (e.field && !fieldErrors[e.field]) fieldErrors[e.field] = e.message;
       });
       setErrors(fieldErrors);
-      toast.error(err.message || 'Could not save the settings.');
+      toastErrors(fieldErrors, err.message || 'Could not save the settings.');
     } finally {
       setSaving(false);
     }

@@ -97,6 +97,35 @@ const reportStoreUnavailable = (payload) => {
   if (status) storeUnavailableHandler?.(status);
 };
 
+/**
+ * A readable message for a failed request that brought no message of its own
+ * (no JSON body) - names what failed and why, so it can be investigated
+ * straight away instead of a bare "Request failed with status 502".
+ */
+const STATUS_EXPLANATIONS = {
+  400: 'The request was not accepted by the server',
+  401: 'Your session has expired - please log in again',
+  403: 'You do not have permission to do this',
+  404: 'The server could not find this API endpoint',
+  408: 'The server took too long to receive the request',
+  413: 'The data sent is too large for the server',
+  429: 'Too many requests - please wait a moment and try again',
+  500: 'The server hit an unexpected error',
+  502: 'The backend server is not responding (it may be stopped, restarting or have crashed)',
+  503: 'The server is temporarily unavailable',
+  504: 'The backend server took too long to respond',
+};
+
+export const describeHttpFailure = (status, method, path) => {
+  const reason = STATUS_EXPLANATIONS[status]
+    || (status >= 500 ? 'The server hit an unexpected error' : 'The server refused the request');
+  return `${reason}. (HTTP ${status} on ${String(method || 'GET').toUpperCase()} ${path})`;
+};
+
+const describeNetworkFailure = (method, path) => (
+  `Cannot reach the server - check that the backend is running and your connection is working. (${String(method || 'GET').toUpperCase()} ${path})`
+);
+
 // Endpoints that must never trigger a refresh-and-retry: refreshing on a failed
 // login makes no sense (there's no session yet), and retrying the
 // refresh call itself on its own 401 would loop forever.
@@ -175,7 +204,7 @@ export const apiRequest = async (path, { method = 'GET', body, auth = true, head
   } catch (err) {
     // A caller-initiated abort (e.g. a newer search keystroke) is not a network failure.
     if (err?.name === 'AbortError') throw err;
-    throw new ApiError('Unable to reach the server. Please check your connection.', 0);
+    throw new ApiError(describeNetworkFailure(method, path), 0);
   }
 
   let payload = null;
@@ -198,7 +227,8 @@ export const apiRequest = async (path, { method = 'GET', body, auth = true, head
   }
 
   if (!response.ok || !payload?.success) {
-    const message = payload?.message || `Request failed with status ${response.status}`;
+    const message = payload?.message
+      || (payload ? `The server could not complete this request. (${method.toUpperCase()} ${path})` : describeHttpFailure(response.status, method, path));
     reportStoreUnavailable(payload);
     const reference = reportServerError(response.status, payload);
     throw new ApiError(message, response.status, payload?.errors || null, reference);
@@ -251,7 +281,7 @@ export const apiUpload = (path, { body, onProgress, signal, method = 'POST', aut
     };
     xhr.onerror = () => {
       cleanUp();
-      reject(new ApiError('Unable to reach the server. Please check your connection.', 0));
+      reject(new ApiError(describeNetworkFailure(method, path), 0));
     };
     xhr.onload = async () => {
       cleanUp();
@@ -275,7 +305,8 @@ export const apiUpload = (path, { body, onProgress, signal, method = 'POST', aut
       }
 
       if (xhr.status < 200 || xhr.status >= 300 || !payload?.success) {
-        const message = payload?.message || `Request failed with status ${xhr.status}`;
+        const message = payload?.message
+          || (payload ? `The server could not complete this request. (${method.toUpperCase()} ${path})` : describeHttpFailure(xhr.status, method, path));
         reportStoreUnavailable(payload);
         const reference = reportServerError(xhr.status, payload);
         reject(new ApiError(message, xhr.status, payload?.errors || null, reference));
@@ -308,7 +339,7 @@ export const apiDownload = async (path, { auth = true, _isRetry = false } = {}) 
   try {
     response = await fetch(`${API_BASE_URL}${path}`, { headers: requestHeaders, credentials: 'include' });
   } catch {
-    throw new ApiError('Unable to reach the server. Please check your connection.', 0);
+    throw new ApiError(describeNetworkFailure('GET', path), 0);
   }
 
   if (response.status === 401 && auth && !_isRetry) {
@@ -330,7 +361,7 @@ export const apiDownload = async (path, { auth = true, _isRetry = false } = {}) 
     }
     reportStoreUnavailable(payload);
     const reference = reportServerError(response.status, payload);
-    throw new ApiError(payload?.message || `Request failed with status ${response.status}`, response.status, payload?.errors || null, reference);
+    throw new ApiError(payload?.message || describeHttpFailure(response.status, 'GET', path), response.status, payload?.errors || null, reference);
   }
 
   const disposition = response.headers.get('Content-Disposition') || '';

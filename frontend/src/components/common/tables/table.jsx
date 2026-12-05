@@ -1,4 +1,6 @@
 import React, { useState, useMemo } from 'react';
+import Tooltip from '../Tooltip/Tooltip';
+import { getActionIcon } from './actionIcons';
 
 /**
  * A highly reusable Table Component
@@ -29,6 +31,10 @@ import React, { useState, useMemo } from 'react';
  *     show: (row) => boolean,   // conditionally show this action per-row
  *     disabled: (row) => boolean,
  *   }
+ *   An action is shown as an icon button with its label as a hover tooltip: its own
+ *   `icon`, or the one matching its label (Edit, Delete, View, Activate, Deactivate,
+ *   Set as default - see actionIcons.jsx). An action with no icon is shown as text.
+ * @param {boolean} props.iconActions - Show actions as icon buttons (default true); false = icon + text.
  * @param {React.ComponentType} props.ActionButton - Optional custom button component to render each action instead
  *   of the built-in button. Receives props: { action, row, children, className, disabled, onClick }
  *   Pass your own Button component here to keep actions consistent with the rest of your app.
@@ -57,6 +63,7 @@ const Table = ({
   keyField = 'id',
   getRowKey,
   actions = [],
+  iconActions = true,
   ActionButton,
   selectable = false,
   selectedKeys,
@@ -100,6 +107,13 @@ const Table = ({
     secondary: 'bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 focus:ring-blue-500',
     danger: 'bg-red-600 text-white hover:bg-red-700 focus:ring-red-500',
     ghost: 'bg-transparent text-gray-600 hover:bg-gray-100 focus:ring-blue-500',
+  };
+  // Icon-only buttons: no fill, the colour tells the kind of action.
+  const iconActionVariants = {
+    primary: 'text-blue-600 hover:bg-blue-50 focus:ring-blue-500',
+    secondary: 'text-gray-600 hover:bg-gray-100 hover:text-gray-900 focus:ring-blue-500',
+    danger: 'text-red-600 hover:bg-red-50 focus:ring-red-500',
+    ghost: 'text-gray-500 hover:bg-gray-100 hover:text-gray-800 focus:ring-blue-500',
   };
 
   /**
@@ -208,6 +222,27 @@ const Table = ({
         >
           {label}
         </ActionButton>
+      );
+    }
+
+    const icon = action.icon || (iconActions ? getActionIcon(action.label) : null);
+    if (iconActions && icon && action.label) {
+      const iconClasses = `inline-flex items-center justify-center h-8 w-8 rounded-lg transition-colors duration-150 focus:outline-none focus:ring-2 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${iconActionVariants[action.variant] || iconActionVariants.secondary} ${action.className || ''}`;
+      return (
+        <Tooltip key={action.label || index} content={action.label} portal delay={150}>
+          <button
+            type="button"
+            disabled={isDisabled}
+            className={iconClasses}
+            aria-label={action.label}
+            onClick={(e) => {
+              e.stopPropagation();
+              action.onClick(row);
+            }}
+          >
+            {icon}
+          </button>
+        </Tooltip>
       );
     }
 

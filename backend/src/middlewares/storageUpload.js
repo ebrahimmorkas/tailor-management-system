@@ -127,22 +127,20 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, use
     return (req, res, next) => {
         try {
             const maxSizeMB = getMaxSizeMB(req.companyMasterData, maxSizeField);
-            if (!maxSizeMB) {
-                logger.logWarning('Upload size limit not configured in CompanyMaster', { vendorId: req.vendorId, area, maxSizeField });
-                return common.sendError(res, 503, `${getAreaTitle(area)} uploads are not set up for your account yet. Please contact support.`);
-            }
-
             const allowedFormats = getAllowedFormats(area, req.websiteMasterData);
-            if (allowedFormats.length === 0) {
-                logger.logWarning('No allowed upload formats configured in WebsiteMaster', { area });
-                return common.sendError(res, 503, `${getAreaTitle(area)} uploads are not available right now. Please try again later.`);
-            }
+            // Files are optional: when uploads are not set up (no size limit
+            // for this vendor, or no allowed formats), the rest of the form is
+            // still received and saved - only a request that actually carries
+            // a file is refused, with a message saying why.
+            const notSetUpReason = !maxSizeMB
+                ? `${getAreaTitle(area)} uploads are not set up for your account yet`
+                : allowedFormats.length === 0 ? `${getAreaTitle(area)} uploads are not available right now` : null;
 
             // Several files: this vendor's per-record count. One file otherwise.
             const isMulti = maxCount !== null;
-            const fileCount = isMulti
-                ? getMaxCount(req.companyMasterData, maxCount.field, maxCount.fallback, maxCount.hardMax)
-                : 1;
+            const fileCount = notSetUpReason
+                ? 0
+                : isMulti ? getMaxCount(req.companyMasterData, maxCount.field, maxCount.fallback, maxCount.hardMax) : 1;
 
             if (useDisk) {
                 // Runs after the response, however the request ended.
@@ -156,10 +154,16 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, use
                     files: fileCount,
                     parts: FIELD_LIMITS.fields + fileCount,
                     // Integer bytes: busboy only fires its limit on an exact match.
-                    fileSize: Math.floor(maxSizeMB * BYTES_PER_MB)
+                    fileSize: notSetUpReason ? 0 : Math.floor(maxSizeMB * BYTES_PER_MB)
                 },
                 fileFilter: (fileReq, file, cb) => {
                     try {
+                        if (notSetUpReason) {
+                            return cb(Object.assign(
+                                new Error(`${notSetUpReason}, so the ${areaConfig.label}(s) could not be saved. Remove them to save without, or contact support.`),
+                                { status: 422 }
+                            ));
+                        }
                         if (String(file.originalname || '').length > ORIGINAL_NAME_MAX_LENGTH) {
                             return cb(Object.assign(new Error(`File name is too long (max ${ORIGINAL_NAME_MAX_LENGTH} characters).`), { status: 400 }));
                         }
@@ -183,6 +187,10 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, use
                     if (!err) return next();
 
                     if (err instanceof multer.MulterError) {
+                        if (notSetUpReason && (err.code === 'LIMIT_FILE_COUNT' || err.code === 'LIMIT_UNEXPECTED_FILE' || err.code === 'LIMIT_FILE_SIZE')) {
+                            logger.logWarning('A file was sent but uploads are not set up', { vendorId: req.vendorId, area, maxSizeField, reason: notSetUpReason });
+                            return common.sendError(res, 422, `${notSetUpReason}, so the ${areaConfig.label}(s) could not be saved. Remove them to save without, or contact support.`);
+                        }
                         if (err.code === 'LIMIT_FILE_SIZE') {
                             return common.sendError(res, 413, `File is too large. The maximum allowed size is ${maxSizeMB} MB.`);
                         }
@@ -194,8 +202,8 @@ const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, use
                         }
                         return common.sendError(res, 400, 'The upload request is invalid.');
                     }
-                    if (err.status === 400) {
-                        return common.sendError(res, 400, err.message);
+                    if (err.status === 400 || err.status === 422) {
+                        return common.sendError(res, err.status, err.message);
                     }
                     // A malformed multipart body is the client's fault.
                     if (/multipart|boundary|unexpected end of form/i.test(err.message || '')) {

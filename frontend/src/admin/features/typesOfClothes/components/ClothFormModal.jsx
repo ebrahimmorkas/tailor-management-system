@@ -4,6 +4,9 @@ import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
+import OrderedListInput, { createOrderedListItem } from '../../../../components/common/OrderedListInput';
+import Spinner from '../../../../components/common/Spinner/Spinner';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 export const CLOTH_NAME_MAX_LENGTH = 100;
 const TYPE_SEARCH_DEBOUNCE_MS = 300;
@@ -27,8 +30,15 @@ const LABELS = {
  * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
+ * @param {Object} [props.subTypes] - types only: edit the type's sub types in the same form
+ * @param {boolean} props.subTypes.canWrite - false = shown read-only
+ * @param {number|null} props.subTypes.limit - most sub types per type (null = no limit)
+ * @param {() => Promise<Array<{ _id: string, name: string, status: string }>>} [props.subTypes.load] -
+ *   edit: the type's current sub types, in order
+ *   The form then also sends `subTypes`: create - the names, in order; edit - the whole
+ *   list [{ id?, name }] (only when it changed; a removed one is deleted).
  */
-const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPosition = true, onSubmit, onClose }) => {
+const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPosition = true, subTypes: subTypesConfig, onSubmit, onClose }) => {
   const isEdit = !!item;
   const labels = LABELS[kind];
   const canChangeType = kind === 'subType' && isEdit && !!loadTypeOptions;
@@ -38,11 +48,48 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
   const [typeId, setTypeId] = useState(parentType?._id || '');
   const [typeOptions, setTypeOptions] = useState(parentType ? [{ value: parentType._id, label: parentType.name }] : []);
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
   const searchTimer = useRef(null);
 
   const isMovingType = canChangeType && typeId && typeId !== parentType?._id;
+
+  // Sub types typed in the type's own form (types only).
+  const hasSubTypes = kind === 'type' && !!subTypesConfig;
+  const [subTypeItems, setSubTypeItems] = useState([]);
+  const [originalSubTypes, setOriginalSubTypes] = useState([]);
+  const [subTypesLoading, setSubTypesLoading] = useState(hasSubTypes && isEdit && !!subTypesConfig?.load);
+  const [subTypesLoadError, setSubTypesLoadError] = useState('');
+
+  useEffect(() => {
+    if (!hasSubTypes || !isEdit || !subTypesConfig.load) return undefined;
+    let active = true;
+    subTypesConfig.load()
+      .then((list) => {
+        if (!active) return;
+        setOriginalSubTypes(list);
+        setSubTypeItems(list.map((subType) => ({ ...createOrderedListItem(subType.name), subTypeId: subType._id })));
+      })
+      .catch((err) => {
+        if (active) setSubTypesLoadError(err.message || 'Could not load the sub types.');
+      })
+      .finally(() => {
+        if (active) setSubTypesLoading(false);
+      });
+    return () => { active = false; };
+    // Load once when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const cleanName = (value) => value.replace(/\s+/g, ' ').trim();
+  // Rows left empty are ignored.
+  const typedSubTypes = subTypeItems
+    .map((row) => ({ id: row.subTypeId, name: cleanName(row.value) }))
+    .filter((row) => row.name);
+  const subTypesChanged = typedSubTypes.length !== originalSubTypes.length
+    || typedSubTypes.some((row, index) => row.id !== originalSubTypes[index]?._id || row.name !== originalSubTypes[index]?.name);
+  const subTypesEditable = hasSubTypes && subTypesConfig.canWrite && !subTypesLoading && !subTypesLoadError;
 
   // Types to move a sub type to: the first page now, then server-side search.
   const fetchTypeOptions = (search) => {
@@ -83,13 +130,32 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
       if (positionError) nextErrors.precedence = positionError;
       else if (isEdit && precedence === '') nextErrors.precedence = 'Position is required.';
     }
+    if (subTypesEditable) {
+      const seen = new Map();
+      const rowErrors = {};
+      subTypeItems.forEach((row, index) => {
+        const value = cleanName(row.value);
+        if (!value) return;
+        if (value.length > CLOTH_NAME_MAX_LENGTH) rowErrors[index] = `At most ${CLOTH_NAME_MAX_LENGTH} characters.`;
+        const key = value.toLowerCase();
+        if (seen.has(key)) rowErrors[index] = `"${value}" is already in the list.`;
+        else seen.set(key, index);
+      });
+      if (Object.keys(rowErrors).length) nextErrors.subTypeRows = rowErrors;
+      const limit = subTypesConfig.limit;
+      if (limit !== null && limit !== undefined && typedSubTypes.length > limit) {
+        nextErrors.subTypes = `A type can have at most ${limit} sub type(s).`;
+      }
+    }
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
+      toastErrors(nextErrors);
       return;
     }
 
+    const sendSubTypes = subTypesEditable && subTypesChanged;
     const unchangedPosition = isEdit && Number(precedence) === item.precedence;
-    if (isEdit && trimmed === item.name && unchangedPosition && !isMovingType) {
+    if (isEdit && trimmed === item.name && unchangedPosition && !isMovingType && !sendSubTypes) {
       onClose();
       return;
     }
@@ -100,9 +166,11 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
       // Edit: only send a changed position (missing = keep its place).
       precedence: isMovingType || unchangedPosition ? '' : precedence,
       typeId: isMovingType ? typeId : undefined,
+      ...(sendSubTypes ? { subTypes: isEdit ? typedSubTypes : typedSubTypes.map((row) => row.name) } : {}),
     });
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       setErrors(result.fieldErrors || {});
       setFormError(result.message || `Could not save the ${labels.title}.`);
     }
@@ -113,11 +181,11 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
       isOpen
       onClose={saving ? undefined : onClose}
       title={`${isEdit ? 'Edit' : 'Add'} ${labels.title}${kind === 'subType' && !isEdit && parentType ? ` to ${parentType.name}` : ''}`}
-      size="sm"
+      size={hasSubTypes ? 'md' : 'sm'}
       footer={(
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" form="cloth-form" loading={saving} loadingText="Saving…">
+          <Button type="submit" form="cloth-form" loading={saving} loadingText="Saving…" disabled={subTypesLoading}>
             {isEdit ? 'Save' : 'Add'}
           </Button>
         </div>
@@ -173,6 +241,39 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
               clearError('precedence');
             }}
           />
+        )}
+
+        {hasSubTypes && (
+          <section className="border-t border-gray-100 pt-4">
+            {subTypesLoading ? (
+              <div className="flex items-center gap-2 text-sm text-gray-500"><Spinner size="sm" /> Loading sub types…</div>
+            ) : subTypesLoadError ? (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {subTypesLoadError} The sub types are left as they are; you can still save the type.
+              </p>
+            ) : (
+              <OrderedListInput
+                id="cloth-sub-types"
+                label="Sub types"
+                helperText={subTypesConfig.canWrite
+                  ? `Optional. ${isEdit ? 'Rename, add, remove (deletes it) or reorder.' : 'Add the sub types of this type now (e.g. Kurta1, Kurta2).'}`
+                  : 'Sub types are read-only for your account.'}
+                items={subTypeItems}
+                onChange={(next) => {
+                  setSubTypeItems(next);
+                  clearError('subTypes');
+                  clearError('subTypeRows');
+                }}
+                maxItems={subTypesConfig.limit ?? undefined}
+                maxLength={CLOTH_NAME_MAX_LENGTH}
+                itemNoun="sub type"
+                placeholder="e.g. Kurta1"
+                itemErrors={errors.subTypeRows || {}}
+                error={errors.subTypes}
+                disabled={!subTypesConfig.canWrite}
+              />
+            )}
+          </section>
         )}
       </form>
     </Modal>

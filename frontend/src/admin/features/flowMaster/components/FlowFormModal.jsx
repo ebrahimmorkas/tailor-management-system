@@ -6,6 +6,7 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import Switch from '../../../../components/common/Switch/Switch';
 import OrderedListInput, { createOrderedListItem } from '../../../../components/common/OrderedListInput';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 // Same limits as backend/src/models/FlowMaster.js - the backend validates again.
 export const FLOW_NAME_MAX_LENGTH = 100;
@@ -53,6 +54,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
   const [isDefault, setIsDefault] = useState(!!flow?.isDefault);
   const [precedence, setPrecedence] = useState(flow ? String(flow.precedence ?? '') : '');
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [stepErrors, setStepErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -107,6 +109,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
     };
     const { found, rows } = validate(values);
     setErrors(found);
+    toastErrors({ ...found, steps: rows });
     setStepErrors(rows);
     if (Object.keys(found).length > 0 || Object.keys(rows).length > 0) return;
 
@@ -124,6 +127,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
     const result = await onSubmit({ ...values, precedence: unchangedPosition ? '' : precedence });
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { fields, stepRows } = splitServerErrors(result.fieldErrors);
       const hasFieldError = Object.keys(fields).length > 0 || Object.keys(stepRows).length > 0;
       // A duplicate name / code comes back as a 409 message - show it on the field.

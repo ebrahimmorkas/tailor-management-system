@@ -5,6 +5,7 @@ import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import ImageListInput from '../../../../components/common/ImageListInput';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 // Same limits as backend/src/models/EmbroideryMaster.js - the backend validates again.
 export const EMBROIDERY_NAME_MAX_LENGTH = 100;
@@ -44,6 +45,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
   const [precedence, setPrecedence] = useState(embroidery ? String(embroidery.precedence ?? '') : '');
   const [images, setImages] = useState(() => toImageItems(embroidery?.images));
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
   // Upload progress 0..1 while saving with new images, otherwise null.
   const [progress, setProgress] = useState(null);
@@ -77,6 +79,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     };
     const found = validate(values);
     setErrors(found);
+    toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
     const unchangedPosition = isEdit && Number(precedence) === embroidery.precedence;
@@ -97,6 +100,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     setSaving(false);
     setProgress(null);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
       if (imageOrderError) fieldErrors.images = imageOrderError;
       const hasFieldError = ['name', 'code', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);

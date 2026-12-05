@@ -4,6 +4,7 @@ import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 // Same limits as backend/src/models/DesignationMaster.js - the backend validates again.
 export const DESIGNATION_NAME_MAX_LENGTH = 100;
@@ -34,6 +35,7 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
   const [description, setDescription] = useState(designation?.description || '');
   const [precedence, setPrecedence] = useState(designation ? String(designation.precedence ?? '') : '');
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
 
   const clearError = (field) => {
@@ -66,6 +68,7 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
     };
     const found = validate(values);
     setErrors(found);
+    toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
     const unchangedPosition = !canSetPosition || (isEdit && Number(precedence) === designation.precedence);
@@ -80,6 +83,7 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
     const result = await onSubmit({ ...values, precedence: unchangedPosition ? '' : precedence });
     setSaving(false);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const fieldErrors = result.fieldErrors || {};
       const hasFieldError = FIELDS.some((field) => fieldErrors[field]);
       // A duplicate name / code comes back as a 409 message - show it on the field.

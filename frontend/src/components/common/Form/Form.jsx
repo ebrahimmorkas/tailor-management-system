@@ -4,6 +4,7 @@ import TextArea from '../TextArea';
 import Dropdown from '../DropDown';
 import Checkbox from '../Checkbox';
 import Button from '../Buttons';
+import { useErrorToast } from '../Toast';
 
 /**
  * A form orchestrator that centralizes values/errors/touched state and
@@ -42,6 +43,7 @@ const Form = ({
 }) => {
   const [values, setValues] = useState(initialValues);
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [touched, setTouched] = useState({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -115,7 +117,10 @@ const Form = ({
     setTouched(Object.fromEntries(Object.keys(schema).map((name) => [name, true])));
 
     const nextErrors = validateAll();
-    if (Object.keys(nextErrors).length > 0) return;
+    if (Object.keys(nextErrors).length > 0) {
+      toastErrors(nextErrors);
+      return;
+    }
 
     if (onSubmit) {
       setIsSubmitting(true);

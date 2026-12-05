@@ -5,6 +5,7 @@ import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import ImageListInput from '../../../../components/common/ImageListInput';
+import { useErrorToast } from '../../../../components/common/Toast';
 
 // Same limits as backend/src/models/MakkhiMaster.js - the backend validates again.
 export const MAKKHI_NAME_MAX_LENGTH = 100;
@@ -44,6 +45,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
   const [precedence, setPrecedence] = useState(makkhi ? String(makkhi.precedence ?? '') : '');
   const [images, setImages] = useState(() => toImageItems(makkhi?.images));
   const [errors, setErrors] = useState({});
+  const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
   // Upload progress 0..1 while saving with new images, otherwise null.
   const [progress, setProgress] = useState(null);
@@ -77,6 +79,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     };
     const found = validate(values);
     setErrors(found);
+    toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
     const unchangedPosition = isEdit && Number(precedence) === makkhi.precedence;
@@ -97,6 +100,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     setSaving(false);
     setProgress(null);
     if (!result.success) {
+      toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
       if (imageOrderError) fieldErrors.images = imageOrderError;
       const hasFieldError = ['name', 'code', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);

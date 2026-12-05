@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback } from 'react';
+import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from './features/login/hooks/useAuth';
 import LoginPage from './features/login/pages/LoginPage';
 import ModuleAccessProvider from './modules/context/ModuleAccessProvider';
 import { useModuleAccessState } from './modules/hooks/useModuleAccess';
 import NoAccessPage from './pages/NoAccessPage';
-import { useSessionStorageState } from '../hooks/useSessionStorageState';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
 import AccessState from '../components/common/AccessState';
 import Button from '../components/common/Buttons/Button';
+import ErrorBoundary from '../components/common/ErrorBoundary';
+import NotFoundPage from '../client/components/errors/NotFoundPage';
 import MeasurementMasterPage from './features/measurementMaster/pages/MeasurementMasterPage';
 import CustomersPage from './features/customers/pages/CustomersPage';
 import CompanySettingsPage from './features/companySettings/pages/CompanySettingsPage';
@@ -21,12 +23,18 @@ import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
 import DesignationMasterPage from './features/designationMaster/pages/DesignationMasterPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
-const DEFAULT_PAGE = 'dashboard';
+const ADMIN_BASE_PATH = '/admin';
 const PAGE_LABELS = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
   acc[item.key] = item.label;
   return acc;
 }, {});
-const KNOWN_PAGES = new Set(Object.keys(PAGE_LABELS));
+// URL segment (/admin/<path>) <-> page key.
+const KEY_BY_PATH = DEFAULT_NAV_ITEMS.reduce((acc, item) => {
+  acc[item.path] = item.key;
+  return acc;
+}, {});
+const pathOf = (key) => DEFAULT_NAV_ITEMS.find((item) => item.key === key)?.path || '';
+const adminPageUrl = (key) => `${ADMIN_BASE_PATH}/${pathOf(key)}`;
 
 const FullScreenSpinner = () => (
   <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -79,21 +87,13 @@ const renderPage = (page) => {
  */
 const AdminShell = ({ user, onLogout }) => {
   const access = useModuleAccessState();
-  const [activePage, setActivePage] = useSessionStorageState('tms.admin.activePage', DEFAULT_PAGE);
+  const navigate = useNavigate();
+  const { pagePath } = useParams();
   const navItems = filterNavItemsByAssignedModules(DEFAULT_NAV_ITEMS, access.status === 'ready' ? access.assignedCodes : null);
-  const isActivePageAllowed = navItems.some((item) => item.key === activePage);
-  const firstAllowedPage = navItems[0]?.key ?? DEFAULT_PAGE;
-
-  // The default landing page the user can't open (e.g. no Dashboard) is not
-  // "opening a forbidden page" - just start on the first page they can.
-  const settledRef = useRef(false);
-  useEffect(() => {
-    if (access.status !== 'ready' || settledRef.current) return;
-    settledRef.current = true;
-    if (!isActivePageAllowed && (activePage === DEFAULT_PAGE || !KNOWN_PAGES.has(activePage))) {
-      setActivePage(firstAllowedPage);
-    }
-  }, [access.status, isActivePageAllowed, activePage, firstAllowedPage, setActivePage]);
+  const firstAllowedPage = navItems[0]?.key ?? null;
+  const activePage = pagePath ? KEY_BY_PATH[pagePath] || null : null;
+  const isActivePageAllowed = !!activePage && navItems.some((item) => item.key === activePage);
+  const goTo = useCallback((key) => navigate(adminPageUrl(key)), [navigate]);
 
   if (access.status === 'idle' || access.status === 'loading') return <FullScreenSpinner />;
 
@@ -116,29 +116,36 @@ const AdminShell = ({ user, onLogout }) => {
 
   if (!access.hasAccess) return <NoAccessPage user={user} onLogout={onLogout} onRetry={access.reload} />;
 
+  // /admin on its own opens the first page this user can use.
+  if (!pagePath && firstAllowedPage) return <Navigate to={adminPageUrl(firstAllowedPage)} replace />;
+
   return (
     <div className="md:flex min-h-screen bg-gray-50">
       <Sidebar
         items={navItems}
         activeKey={isActivePageAllowed ? activePage : null}
-        onNavigate={setActivePage}
+        onNavigate={goTo}
         user={user}
         onLogout={onLogout}
       />
       <div className="flex-1 min-w-0">
-        {isActivePageAllowed ? renderPage(activePage) : (
-          <AccessState
-            variant="denied"
-            actions={<Button onClick={() => setActivePage(firstAllowedPage)}>Go to {PAGE_LABELS[firstAllowedPage] || 'home'}</Button>}
-          />
-        )}
+        <ErrorBoundary resetKey={pagePath} homePath={ADMIN_BASE_PATH}>
+          {!activePage ? (
+            <NotFoundPage onGoHome={() => navigate(ADMIN_BASE_PATH)} />
+          ) : isActivePageAllowed ? renderPage(activePage) : (
+            <AccessState
+              variant="denied"
+              actions={firstAllowedPage && <Button onClick={() => goTo(firstAllowedPage)}>Go to {PAGE_LABELS[firstAllowedPage] || 'home'}</Button>}
+            />
+          )}
+        </ErrorBoundary>
       </div>
     </div>
   );
 };
 
 /**
- * The admin panel (/admin). Not logged in -> LoginPage. Logged in -> the
+ * The admin panel (/admin/<page path>, see navItems.jsx). Not logged in -> LoginPage. Logged in -> the
  * user's access is loaded once (ModuleAccessProvider) and AdminShell shows
  * what they may use.
  *
@@ -148,20 +155,25 @@ const AdminShell = ({ user, onLogout }) => {
  */
 function AdminApp() {
   const { isAuthenticated, isLoading, user, logout } = useAuth();
-  const [, setActivePage] = useSessionStorageState('tms.admin.activePage', DEFAULT_PAGE);
+  const navigate = useNavigate();
 
-  // The next person to sign in on this tab starts on the default page.
+  // The next person to sign in on this tab starts on their first page.
   const handleLogout = useCallback(async () => {
-    setActivePage(DEFAULT_PAGE);
     await logout();
-  }, [logout, setActivePage]);
+    navigate(ADMIN_BASE_PATH, { replace: true });
+  }, [logout, navigate]);
 
   if (isLoading) return <FullScreenSpinner />;
   if (!isAuthenticated) return <LoginPage />;
 
+  const shell = <AdminShell key={user?._id} user={user} onLogout={handleLogout} />;
   return (
     <ModuleAccessProvider enabled userKey={user?._id}>
-      <AdminShell key={user?._id} user={user} onLogout={handleLogout} />
+      <Routes>
+        <Route index element={shell} />
+        <Route path=":pagePath" element={shell} />
+        <Route path="*" element={<Navigate to={ADMIN_BASE_PATH} replace />} />
+      </Routes>
     </ModuleAccessProvider>
   );
 }

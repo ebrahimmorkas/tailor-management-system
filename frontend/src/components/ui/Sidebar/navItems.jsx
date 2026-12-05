@@ -1,7 +1,6 @@
 import {
   DashboardIcon,
   CustomersIcon,
-  AddUserIcon,
   MeasurementsIcon,
   ClothesIcon,
   OrdersIcon,
@@ -19,21 +18,21 @@ import {
 // it to hide a section the signed-in user can't open: not assigned to the
 // vendor, switched off platform-wide, or (staff) no permission in it. A
 // module switched off only for this vendor stays listed and opens read-only.
+// path is the page's URL segment: /admin/<path>.
 // Add an entry here whenever a new module is built.
 export const DEFAULT_NAV_ITEMS = [
-  { key: 'dashboard', label: 'Dashboard', icon: DashboardIcon, moduleCode: 'DASHBOARD' },
-  { key: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS' },
-  { key: 'addCustomer', label: 'Add Customer', icon: AddUserIcon, moduleCode: 'ADD_CUSTOMER' },
-  { key: 'measurementMaster', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER' },
-  { key: 'typesOfClothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES' },
-  { key: 'embroideryMaster', label: 'Embroidery Master', icon: EmbroideryIcon, moduleCode: 'EMBROIDERY_MASTER' },
-  { key: 'makkhiMaster', label: 'Makkhi Master', icon: MakkhiIcon, moduleCode: 'MAKKHI_MASTER' },
-  { key: 'flowMaster', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
-  { key: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
-  { key: 'roleMaster', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
-  { key: 'designationMaster', label: 'Designation Master', icon: DesignationIcon, moduleCode: 'DESIGNATION_MASTER' },
-  { key: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
-  { key: 'companySettings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
+  { key: 'dashboard', path: 'dashboard', label: 'Dashboard', icon: DashboardIcon, moduleCode: 'DASHBOARD' },
+  { key: 'customers', path: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS' },
+  { key: 'measurementMaster', path: 'measurement-master', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER' },
+  { key: 'typesOfClothes', path: 'types-of-clothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES' },
+  { key: 'embroideryMaster', path: 'embroidery-master', label: 'Embroidery Master', icon: EmbroideryIcon, moduleCode: 'EMBROIDERY_MASTER' },
+  { key: 'makkhiMaster', path: 'makkhi-master', label: 'Makkhi Master', icon: MakkhiIcon, moduleCode: 'MAKKHI_MASTER' },
+  { key: 'flowMaster', path: 'flow-master', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
+  { key: 'orders', path: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
+  { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
+  { key: 'designationMaster', path: 'designation-master', label: 'Designation Master', icon: DesignationIcon, moduleCode: 'DESIGNATION_MASTER' },
+  { key: 'users', path: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
+  { key: 'companySettings', path: 'company-settings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];
 
 /**

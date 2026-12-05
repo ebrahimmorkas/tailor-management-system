@@ -1,22 +1,40 @@
 import measurementMasterService from '../services/measurementMasterService.js';
+import recordImagesService from '../services/common/recordImagesService.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
 
-const FEATURE_FLAG = 'isMeasurementMasterFeatureOn';
+export const FEATURE_FLAG = 'isMeasurementMasterFeatureOn';
 
 // Raw ids never leave the server - only the encoded _id and plain fields.
-const formatMeasurement = (measurement) => ({
-    _id: common.encodeId(measurement._id),
-    name: measurement.name,
-    precedence: measurement.precedence,
-    status: measurement.status,
-    createdAt: measurement.createdAt,
-    updatedAt: measurement.updatedAt
-});
+const formatMeasurement = (measurement) => {
+    try {
+        return {
+            _id: common.encodeId(measurement._id),
+            name: measurement.name,
+            code: measurement.code,
+            description: measurement.description ?? null,
+            precedence: measurement.precedence,
+            // In the vendor's order - the first is the main image.
+            images: recordImagesService.formatImages(measurement.images),
+            status: measurement.status,
+            createdAt: measurement.createdAt,
+            updatedAt: measurement.updatedAt
+        };
+    } catch (err) {
+        throw err;
+    }
+};
 
-// Whether this vendor may create/update/delete (the routes enforce it; this
-// only lets the UI hide those actions). Read access is already granted here.
-const canWrite = (req) => !!(req.websiteMasterData?.[FEATURE_FLAG] && req.companyMasterData?.[FEATURE_FLAG]);
+// Whether this vendor may create/update/move/status/delete (the routes
+// enforce it; this only lets the UI hide those actions). Read access is
+// already granted here.
+const canWrite = (req) => {
+    try {
+        return !!(req.websiteMasterData?.[FEATURE_FLAG] && req.companyMasterData?.[FEATURE_FLAG]);
+    } catch (err) {
+        throw err;
+    }
+};
 
 const getMeasurements = async (req, res) => {
     try {
@@ -29,10 +47,12 @@ const getMeasurements = async (req, res) => {
             measurements: measurements.map(formatMeasurement),
             pagination,
             usage,
-            canWrite: canWrite(req)
+            canWrite: canWrite(req),
+            // { maxImages, maxSizeMB, allowedFormats } - so the form can check before uploading.
+            imageRules: measurementMasterService.getImageRules(req.companyMasterData, req.websiteMasterData)
         });
     } catch (error) {
-        logger.logException('measurementMasterController: getMeasurements - Exception while fetching measurements', { error });
+        logger.logException('measurementMasterController: getMeasurements - Exception while fetching measurement', { error });
     }
 };
 
@@ -66,7 +86,15 @@ const getMeasurementById = async (req, res) => {
 
 const createMeasurement = async (req, res) => {
     try {
-        const result = await measurementMasterService.createMeasurement(req.vendorId, req.companyMasterData, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await measurementMasterService.createMeasurement(req.vendorId, req.companyMasterData, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -82,7 +110,16 @@ const updateMeasurement = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid measurement id.');
         }
-        const result = await measurementMasterService.updateMeasurement(req.vendorId, id, req.body, req.user._id);
+        const imageOrder = recordImagesService.decodeImageOrder(req.body.imageOrder);
+        if (!imageOrder.valid) {
+            return common.sendError(res, 400, 'Image order is invalid.');
+        }
+        const result = await measurementMasterService.updateMeasurement(req.vendorId, id, req.body, req.user._id, {
+            files: req.files,
+            imageOrder: imageOrder.order,
+            companyMasterData: req.companyMasterData,
+            websiteMasterData: req.websiteMasterData
+        });
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

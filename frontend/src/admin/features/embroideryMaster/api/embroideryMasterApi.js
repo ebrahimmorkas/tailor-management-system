@@ -16,10 +16,11 @@ const toQuery = (params) => {
 // existing image's _id or "new:<n>" (the n-th new file). Only send precedence
 // when one was typed (missing = server decides: create -> last, update ->
 // keep its place).
-const toFormData = ({ name, code, description, precedence, images = [] }) => {
+const toFormData = ({ name, code, price, description, precedence, images = [] }) => {
   const form = new FormData();
   form.append('name', name);
   form.append('code', code);
+  form.append('price', price === null || price === undefined ? '' : String(price));
   form.append('description', description || '');
   if (precedence !== '' && precedence !== undefined && precedence !== null) form.append('precedence', String(Number(precedence)));
   let newIndex = 0;
@@ -43,7 +44,7 @@ const toFormData = ({ name, code, description, precedence, images = [] }) => {
 export const getEmbroideries = (params, signal) => apiRequest(`${BASE}/get-embroideries?${toQuery(params)}`, { signal });
 
 /**
- * @param {Object} values - { name, code, description, precedence, images: [{ id } | { file }] }
+ * @param {Object} values - { name, code, price, description, precedence, images: [{ id } | { file }] }
  * @param {(fraction: number) => void} [onProgress] - upload progress, 0..1
  */
 export const createEmbroidery = (values, onProgress) =>

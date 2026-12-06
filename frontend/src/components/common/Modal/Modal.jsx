@@ -28,6 +28,10 @@ const unlockBodyScroll = () => {
   }
 };
 
+// Open modals, oldest first - the last one is on top and is the only one
+// that answers Escape / Tab.
+const openModals = [];
+
 /**
  * A highly reusable Modal / Dialog Component
  *
@@ -83,6 +87,8 @@ const Modal = ({
 }) => {
   const modalRef = useRef(null);
   const previousActiveElement = useRef(null);
+  // This modal's place in openModals while it is open.
+  const stackToken = useRef(null);
 
   // Size variants
   const sizeClasses = {
@@ -122,11 +128,25 @@ const Modal = ({
     };
   }, [isOpen, initialFocusRef, returnFocusOnClose]);
 
-  // Escape-to-close and a lightweight focus trap
+  // Join the stack of open modals (a modal opened from another one is on top).
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const token = {};
+    stackToken.current = token;
+    openModals.push(token);
+    return () => {
+      const index = openModals.lastIndexOf(token);
+      if (index >= 0) openModals.splice(index, 1);
+    };
+  }, [isOpen]);
+
+  // Escape-to-close and a lightweight focus trap - only for the top-most
+  // modal, so Escape in a modal opened from another closes just that one.
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
+      if (openModals[openModals.length - 1] !== stackToken.current) return;
       if (closeOnEsc && e.key === 'Escape') {
         handleClose();
         return;

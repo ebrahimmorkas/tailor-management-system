@@ -4,7 +4,7 @@ import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceSer
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { clothTypeId: 1, name: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { clothTypeId: 1, name: 1, price: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
 const TYPE_PROJECTION = { _id: 1, name: 1, status: 1 };
 
 const SORTS = {
@@ -126,7 +126,7 @@ const fetchClothSubTypeById = async (vendorId, id) => {
  * (missing / past the end = last). Limit, name check and numbering run under
  * the type's sub type list lock.
  */
-const createClothSubType = async (vendorId, companyMasterData, { typeId, name, precedence }, userId) => {
+const createClothSubType = async (vendorId, companyMasterData, { typeId, name, price, precedence }, userId) => {
     try {
         if (!common.validateObjectId(typeId).valid) return typeNotFound();
         const limit = resolveLimit(companyMasterData);
@@ -157,6 +157,7 @@ const createClothSubType = async (vendorId, companyMasterData, { typeId, name, p
                     clothTypeId: typeId,
                     name,
                     nameKey,
+                    price,
                     precedence: position,
                     status: 'A',
                     createdBy: userId || null,
@@ -171,7 +172,7 @@ const createClothSubType = async (vendorId, companyMasterData, { typeId, name, p
 
                 const { _id, status, createdAt, updatedAt } = outcome.value;
                 return common.returnResult(true, 201, 'Sub type created successfully', {
-                    subType: { _id, clothTypeId: type._id, name, precedence: position, status, createdAt, updatedAt }
+                    subType: { _id, clothTypeId: type._id, name, price, precedence: position, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
@@ -183,12 +184,13 @@ const createClothSubType = async (vendorId, companyMasterData, { typeId, name, p
 };
 
 /**
- * Renames a sub type; `precedence` moves it within its type. A different
+ * Saves a sub type's name and price (price left out = unchanged);
+ * `precedence` moves it within its type. A different
  * `typeId` moves it to that type instead: placed last there (precedence is
  * ignored), the old type's list closes the gap. An active sub type cannot be
  * moved into an inactive type, and the new type's limit applies.
  */
-const updateClothSubType = async (vendorId, companyMasterData, id, { typeId, name, precedence }, userId) => {
+const updateClothSubType = async (vendorId, companyMasterData, id, { typeId, name, price, precedence }, userId) => {
     try {
         const current = await findLiveSubType(vendorId, id, { _id: 1, clothTypeId: 1 });
         if (!current) return subTypeNotFound();
@@ -217,6 +219,7 @@ const updateClothSubType = async (vendorId, companyMasterData, id, { typeId, nam
                 }
 
                 const changes = { name, nameKey, updatedBy: userId || null };
+                if (price !== undefined) changes.price = price;
                 if (isMovingType) {
                     if (subType.status === 'A' && targetType.status !== 'A') {
                         return common.returnResult(false, 409, `"${targetType.name}" is inactive. Activate it, or deactivate this sub type, before moving it there.`);
@@ -356,7 +359,7 @@ const listLiveSubTypesOfType = async (vendorId, typeId) => {
         if (!common.validateObjectId(typeId).valid) return [];
         return await ClothSubType.find(
             { ...scopeOf(vendorId, typeId), status: { $in: LIVE_STATUSES } },
-            { _id: 1, name: 1, precedence: 1, status: 1 }
+            { _id: 1, name: 1, price: 1, precedence: 1, status: 1 }
         ).sort({ precedence: 1, _id: 1 }).lean();
     } catch (err) {
         throw err;

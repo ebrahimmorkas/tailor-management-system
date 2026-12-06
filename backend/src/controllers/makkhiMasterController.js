@@ -12,6 +12,7 @@ const formatMakkhi = (makkhi) => {
             _id: common.encodeId(makkhi._id),
             name: makkhi.name,
             code: makkhi.code,
+            price: makkhi.price ?? null,
             description: makkhi.description ?? null,
             precedence: makkhi.precedence,
             // In the vendor's order - the first is the main image.

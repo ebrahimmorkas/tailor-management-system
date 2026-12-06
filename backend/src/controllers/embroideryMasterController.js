@@ -12,6 +12,7 @@ const formatEmbroidery = (embroidery) => {
             _id: common.encodeId(embroidery._id),
             name: embroidery.name,
             code: embroidery.code,
+            price: embroidery.price ?? null,
             description: embroidery.description ?? null,
             precedence: embroidery.precedence,
             // In the vendor's order - the first is the main image.

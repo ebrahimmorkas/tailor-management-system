@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { precedenceField } from './common/precedenceValidations.js';
+import { requiredPriceField, optionalPriceField } from './common/priceValidations.js';
 import { CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH } from '../../models/ClothType.js';
 import { CLOTH_SUB_TYPE_NAME_MIN_LENGTH, CLOTH_SUB_TYPE_NAME_MAX_LENGTH } from '../../models/ClothSubType.js';
 
@@ -48,6 +49,10 @@ const encodedId = (label) => Joi.string()
 
 const typeName = () => sanitizedName('Type name', CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH);
 const subTypeName = () => sanitizedName('Sub type name', CLOTH_SUB_TYPE_NAME_MIN_LENGTH, CLOTH_SUB_TYPE_NAME_MAX_LENGTH);
+// A type's price is optional (its sub types may carry the prices); every sub
+// type has one.
+const typePrice = () => optionalPriceField('Price');
+const subTypePrice = () => requiredPriceField('Sub type price');
 
 // page / limit / search / status / sortBy / created-date range - same as
 // Measurement Master, default order = the vendor's precedence.
@@ -96,39 +101,46 @@ const subTypeListMessages = {
     'array.unique': '{{#label}} contains the same name twice.'
 };
 
-// The names of the sub types to create with a new type, in order.
+// The sub types to create with a new type, in order: { name, price }.
 const newSubTypeList = Joi.array()
-    .items(subTypeName())
+    .items(Joi.object({
+        name: subTypeName(),
+        price: subTypePrice()
+    }).label('Sub type'))
     .max(SUB_TYPES_IN_FORM_MAX)
-    .unique((a, b) => a.toLowerCase() === b.toLowerCase())
+    .unique((a, b) => a.name.toLowerCase() === b.name.toLowerCase())
     .label('Sub types')
     .messages(subTypeListMessages);
 
 // A type's whole sub type list after editing, in order: an entry with an id
-// is an existing sub type (renamed when the name changed), one without is
-// new; an existing sub type left out is deleted.
+// is an existing sub type (updated when its name or price changed), one
+// without is new; an existing sub type left out is deleted.
 const editedSubTypeList = Joi.array()
     .items(Joi.object({
         id: encodedId('Sub type'),
-        name: subTypeName()
-    }))
+        name: subTypeName(),
+        price: subTypePrice()
+    }).label('Sub type'))
     .max(SUB_TYPES_IN_FORM_MAX)
     .unique((a, b) => a.name.toLowerCase() === b.name.toLowerCase())
     .unique((a, b) => !!a.id && a.id === b.id)
     .label('Sub types')
     .messages(subTypeListMessages);
 
-// POST /create-type  { name, precedence?, subTypes? }  (no precedence / past the end = last)
+// POST /create-type  { name, price?, precedence?, subTypes? }  (no precedence / past the end = last)
 export const createClothTypeSchema = Joi.object({
     name: typeName(),
+    price: typePrice(),
     precedence: precedenceField('Precedence'),
     subTypes: newSubTypeList
 });
 
-// PUT /update-type/:id  { name, precedence?, subTypes? }  (no precedence = keep
-// its place; no subTypes = sub types left as they are)
+// PUT /update-type/:id  { name, price?, precedence?, subTypes? }  (the whole
+// record: no price = cleared; no precedence = keep its place; no subTypes =
+// sub types left as they are)
 export const updateClothTypeSchema = Joi.object({
     name: typeName(),
+    price: typePrice(),
     precedence: precedenceField('Precedence'),
     subTypes: editedSubTypeList
 });
@@ -143,19 +155,21 @@ export const listClothTypesQuerySchema = Joi.object(listQueryFields(CLOTH_TYPE_N
 
 // ----- Sub types ----------------------------------------------------------
 
-// POST /create-sub-type  { typeId, name, precedence? }
+// POST /create-sub-type  { typeId, name, price, precedence? }
 export const createClothSubTypeSchema = Joi.object({
     typeId: encodedId('Type').required(),
     name: subTypeName(),
+    price: subTypePrice(),
     precedence: precedenceField('Precedence')
 });
 
-// PUT /update-sub-type/:id  { name, precedence?, typeId? }
+// PUT /update-sub-type/:id  { name, price, precedence?, typeId? }
 // A different typeId moves the sub type to that type (placed last there;
 // precedence is then ignored).
 export const updateClothSubTypeSchema = Joi.object({
     typeId: encodedId('Type'),
     name: subTypeName(),
+    price: subTypePrice(),
     precedence: precedenceField('Precedence')
 });
 

@@ -10,6 +10,7 @@ const formatSubType = (subType) => {
             _id: common.encodeId(subType._id),
             typeId: common.encodeId(subType.clothTypeId),
             name: subType.name,
+            price: subType.price ?? null,
             precedence: subType.precedence,
             status: subType.status,
             createdAt: subType.createdAt,

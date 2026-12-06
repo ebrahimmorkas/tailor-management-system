@@ -14,6 +14,7 @@ import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import UsageBar from '../../../../components/common/UsageBar';
 import { useToast } from '../../../../components/common/Toast';
 import { SORT_OPTIONS, STATUS_OPTIONS } from '../constants';
+import { formatPrice } from '../../../../utils/price';
 
 const PAGE_SIZE = 10;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -90,14 +91,14 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
   // Arrows only when the vendor sees the true order: every row, in precedence order.
   const canReorder = mayReorder && filters.sortBy === 'precedence' && !filters.search && filters.status === 'all';
 
-  const handleSave = async ({ name, precedence, typeId }) => {
+  const handleSave = async ({ name, price, precedence, typeId }) => {
     try {
       if (formState.subType) {
-        await api.updateSubType(formState.subType._id, { name, precedence, typeId });
+        await api.updateSubType(formState.subType._id, { name, price, precedence, typeId });
         toast.success(typeId ? `"${name}" moved to another type.` : 'Sub type updated.');
         if (typeId) onChanged();
       } else {
-        await api.createSubType({ typeId: type._id, name, precedence });
+        await api.createSubType({ typeId: type._id, name, price, precedence });
         toast.success('Sub type added.');
         onChanged();
       }
@@ -133,6 +134,14 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
   const columns = [
     { key: 'precedence', label: '#', width: '56px', render: (row) => <span className="text-gray-500">{row.precedence}</span> },
     { key: 'name', label: 'Sub type', render: (row) => <span className="font-medium text-gray-900 break-words">{row.name}</span> },
+    {
+      key: 'price',
+      label: 'Price',
+      width: '110px',
+      render: (row) => (formatPrice(row.price)
+        ? <span className="tabular-nums text-gray-900">{formatPrice(row.price)}</span>
+        : <span className="text-gray-400">Not set</span>),
+    },
     {
       key: 'status',
       label: 'Status',

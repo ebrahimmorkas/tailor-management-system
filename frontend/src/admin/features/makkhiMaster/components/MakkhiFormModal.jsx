@@ -6,6 +6,7 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import ImageListInput from '../../../../components/common/ImageListInput';
 import { useErrorToast } from '../../../../components/common/Toast';
+import { sanitizePriceInput, priceError, priceTextToNumber, formatPrice } from '../../../../utils/price';
 
 // Same limits as backend/src/models/MakkhiMaster.js - the backend validates again.
 export const MAKKHI_NAME_MAX_LENGTH = 100;
@@ -25,14 +26,14 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit a makkhi: name, code, optional description and position
+ * Create / edit a makkhi: name, code, price, optional description and position
  * (precedence). The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.makkhi - the one being edited, or null to create
  * @param {number} props.total - records in the list now (for the position hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
- * @param {(values: { name, code, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {(values: { name, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
@@ -41,6 +42,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
   const isEdit = !!makkhi;
   const [name, setName] = useState(makkhi?.name || '');
   const [code, setCode] = useState(makkhi?.code || '');
+  const [price, setPrice] = useState(() => formatPrice(makkhi?.price));
   const [description, setDescription] = useState(makkhi?.description || '');
   const [precedence, setPrecedence] = useState(makkhi ? String(makkhi.precedence ?? '') : '');
   const [images, setImages] = useState(() => toImageItems(makkhi?.images));
@@ -62,6 +64,8 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     if (!values.code) found.code = 'Code is required.';
     else if (values.code.length > MAKKHI_CODE_MAX_LENGTH) found.code = `Code must be at most ${MAKKHI_CODE_MAX_LENGTH} characters long.`;
     else if (!CODE_PATTERN.test(values.code)) found.code = 'Code can contain only letters, numbers, - and _ (no spaces).';
+    const priceProblem = priceError(price, { required: true });
+    if (priceProblem) found.price = priceProblem;
     if (values.description.length > MAKKHI_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${MAKKHI_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
@@ -84,6 +88,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
 
     const unchangedPosition = isEdit && Number(precedence) === makkhi.precedence;
     if (isEdit && unchangedPosition && values.name === makkhi.name && values.code === makkhi.code
+      && priceTextToNumber(price) === (makkhi.price ?? null)
       && values.description === (makkhi.description || '') && sameImages(images, makkhi.images)) {
       onClose();
       return;
@@ -94,7 +99,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     setProgress(hasNewImages ? 0 : null);
     // Edit: only send a changed position (missing = keep its place).
     const result = await onSubmit(
-      { ...values, precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, price: priceTextToNumber(price), precedence: unchangedPosition ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -103,7 +108,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
       if (imageOrderError) fieldErrors.images = imageOrderError;
-      const hasFieldError = ['name', 'code', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
+      const hasFieldError = ['name', 'code', 'price', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
       // A duplicate name / code comes back as a 409 message - show it on the
       // field; an image problem (size, format, count) on the images.
       const message = result.message || 'Could not save the makkhi.';
@@ -173,6 +178,26 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
             clearError('code');
           }}
         />
+        <div>
+          <InputField
+            label="Price for one piece"
+            name="price"
+            id="makkhi-price"
+            placeholder="e.g. 150"
+            value={price}
+            inputMode="decimal"
+            required
+            autoComplete="off"
+            error={errors.price}
+            onChange={(e) => {
+              setPrice(sanitizePriceInput(e.target.value));
+              clearError('price');
+            }}
+          />
+          {!errors.price && (
+            <p className="mt-1 text-xs text-gray-500">Added to an order's amount for every piece this makkhi is tagged on. It can still be changed on each order.</p>
+          )}
+        </div>
         <div>
           <TextArea
             label="Description (optional)"

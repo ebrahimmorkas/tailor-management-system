@@ -4,6 +4,7 @@ import Button from '../Buttons/Button';
 import Checkbox from '../Checkbox/Checkbox';
 import InputField from '../InputField/InputField';
 import SearchInput from '../SearchInput/SearchInput';
+import ImageGalleryModal from '../ImageGalleryModal';
 
 const QUANTITY_PATTERN = /^\d+$/;
 
@@ -28,7 +29,7 @@ const QUANTITY_PATTERN = /^\d+$/;
  * @param {Object} props
  * @param {boolean} props.isOpen
  * @param {string} props.title
- * @param {Array<{ _id: string, name: string, code?: string, description?: string }>} props.items
+ * @param {Array<{ _id: string, name: string, code?: string, description?: string, images?: Array<{ _id?: string, url: string }> }>} props.items
  * @param {Array<{ id: string, quantity: string }>} props.value - current picks
  * @param {(picks: Array<{ id: string, quantity: string }>) => void} props.onSave - picks in list order
  * @param {Function} props.onClose
@@ -41,6 +42,11 @@ const QUANTITY_PATTERN = /^\d+$/;
  * @param {string} [props.emptyText] - when there are no items at all
  * @param {string} [props.description] - short line under the title
  * @param {string} [props.id] - prefix for the input ids
+ * @param {boolean} [props.showImages=false] - show each item's first image as a
+ *   thumbnail (a placeholder when it has none); clicking it opens all of the
+ *   item's images full size
+ * @param {(item: Object) => string} [props.getItemMeta] - one short extra line
+ *   per item, e.g. its price ('' = nothing)
  */
 const QuantityPickerModal = ({
   isOpen,
@@ -58,10 +64,14 @@ const QuantityPickerModal = ({
   emptyText = 'Nothing to choose from yet.',
   description = '',
   id = 'quantity-picker',
+  showImages = false,
+  getItemMeta = null,
 }) => {
   // id -> quantity text, in the order they were ticked.
   const [draft, setDraft] = useState(() => new Map(value.map((pick) => [pick.id, pick.quantity])));
   const [search, setSearch] = useState('');
+  // The item whose images are open full size, or null.
+  const [galleryItem, setGalleryItem] = useState(null);
 
   const visibleItems = useMemo(() => {
     const term = search.trim().toLowerCase();
@@ -160,19 +170,43 @@ const QuantityPickerModal = ({
             {visibleItems.map((item) => {
               const checked = draft.has(item._id);
               const inputId = `${id}-${item._id}`;
+              const label = item.code ? `${item.code} · ${item.name}` : item.name;
+              const meta = getItemMeta ? getItemMeta(item) : '';
+              const image = item.images?.[0];
               return (
                 <li key={item._id} className={`flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center sm:justify-between ${checked ? 'bg-blue-50/50' : ''}`}>
-                  <div className="min-w-0 flex-1">
-                    <Checkbox
-                      id={`${inputId}-check`}
-                      checked={checked}
-                      onChange={(e) => toggle(item._id, e.target.checked)}
-                      label={item.code ? `${item.code} · ${item.name}` : item.name}
-                      description={item.description || ''}
-                    />
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    {showImages && (image ? (
+                      <button
+                        type="button"
+                        onClick={() => setGalleryItem(item)}
+                        className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-gray-200 bg-gray-50 transition hover:ring-2 hover:ring-blue-300 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        aria-label={`View images of ${item.name}`}
+                        title="View full size"
+                      >
+                        <img src={image.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+                        {item.images.length > 1 && (
+                          <span className="absolute bottom-0 right-0 rounded-tl bg-gray-900/70 px-1 text-[10px] text-white">+{item.images.length - 1}</span>
+                        )}
+                      </button>
+                    ) : (
+                      <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border border-dashed border-gray-200 text-center text-[10px] leading-tight text-gray-400">
+                        No image
+                      </span>
+                    ))}
+                    <div className="min-w-0 flex-1">
+                      <Checkbox
+                        id={`${inputId}-check`}
+                        checked={checked}
+                        onChange={(e) => toggle(item._id, e.target.checked)}
+                        label={label}
+                        description={item.description || ''}
+                      />
+                      {meta && <p className="mt-0.5 pl-7 text-xs font-medium tabular-nums text-gray-700">{meta}</p>}
+                    </div>
                   </div>
                   {checked && (
-                    <div className="w-full pl-7 sm:w-32 sm:pl-0">
+                    <div className={`w-full sm:w-32 ${showImages ? 'pl-[3.75rem] sm:pl-0' : 'pl-7 sm:pl-0'}`}>
                       <InputField
                         id={`${inputId}-quantity`}
                         name={`${inputId}-quantity`}
@@ -192,6 +226,13 @@ const QuantityPickerModal = ({
           </ul>
         )}
       </div>
+      {galleryItem && (
+        <ImageGalleryModal
+          images={galleryItem.images}
+          title={galleryItem.code ? `${galleryItem.code} · ${galleryItem.name}` : galleryItem.name}
+          onClose={() => setGalleryItem(null)}
+        />
+      )}
     </Modal>
   );
 };

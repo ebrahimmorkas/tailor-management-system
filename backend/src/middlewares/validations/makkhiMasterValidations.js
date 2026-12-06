@@ -2,6 +2,7 @@ import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { precedenceField } from './common/precedenceValidations.js';
 import { imageOrderField } from './common/recordImageValidations.js';
+import { requiredPriceField } from './common/priceValidations.js';
 import {
     MAKKHI_NAME_MIN_LENGTH,
     MAKKHI_NAME_MAX_LENGTH,
@@ -78,6 +79,9 @@ const description = Joi.string()
         'description.max': `{{#label}} must be at most ${MAKKHI_DESCRIPTION_MAX_LENGTH} characters long.`
     });
 
+// Charge for one piece carrying this makkhi; multipart sends it as text.
+const price = requiredPriceField('Price');
+
 // Ids travel encoded (common.encodeId - base64url). The controller decodes
 // them; this only rejects anything that cannot possibly be one.
 const encodedId = Joi.string()
@@ -92,17 +96,18 @@ const encodedId = Joi.string()
         'any.required': '{{#label}} is required.'
     });
 
-// POST /create-makkhi  multipart: { name, code, description?, precedence?, imageOrder? }
+// POST /create-makkhi  multipart: { name, code, price, description?, precedence?, imageOrder? }
 // + files in "images" (no precedence / past the end = last)
 export const createMakkhiSchema = Joi.object({
     name,
     code,
     description,
+    price,
     precedence: precedenceField('Precedence'),
     imageOrder: imageOrderField
 });
 
-// PUT /update-makkhi/:id  multipart: { name, code, description?, precedence?, imageOrder? }
+// PUT /update-makkhi/:id  multipart: { name, code, price, description?, precedence?, imageOrder? }
 // + new files in "images". The whole record is sent (a missing description =
 // cleared); no precedence = keep its place; no imageOrder = keep the images
 // and add the new ones after them.
@@ -110,6 +115,7 @@ export const updateMakkhiSchema = Joi.object({
     name,
     code,
     description,
+    price,
     precedence: precedenceField('Precedence'),
     imageOrder: imageOrderField
 });

@@ -1,4 +1,5 @@
 import orderService from '../services/orderService.js';
+import recordImagesService from '../services/common/recordImagesService.js';
 import { ORDER_LIMITS } from '../middlewares/validations/orderValidations.js';
 import logger from '../utils/logger.js';
 import common from '../utils/common.js';
@@ -12,7 +13,13 @@ const formatClothType = (type) => {
         return {
             _id: common.encodeId(type._id),
             name: type.name,
-            subTypes: type.subTypes.map((subType) => ({ _id: common.encodeId(subType._id), name: subType.name }))
+            // null = no price set; the order screen then starts the amount at 0.
+            price: type.price ?? null,
+            subTypes: type.subTypes.map((subType) => ({
+                _id: common.encodeId(subType._id),
+                name: subType.name,
+                price: subType.price ?? null
+            }))
         };
     } catch (err) {
         throw err;
@@ -33,7 +40,10 @@ const formatDesign = (design) => {
             _id: common.encodeId(design._id),
             name: design.name,
             code: design.code,
-            description: design.description || ''
+            description: design.description || '',
+            price: design.price ?? null,
+            // In the vendor's order - the first is the main image.
+            images: recordImagesService.formatImages(design.images)
         };
     } catch (err) {
         throw err;

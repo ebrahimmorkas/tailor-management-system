@@ -16,6 +16,7 @@ import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
+import { formatPrice } from '../../../../utils/price';
 
 const SORT_OPTIONS = [
   { value: 'precedence', label: 'Your order' },
@@ -209,6 +210,14 @@ const MakkhiMasterPage = () => {
       ),
     },
     { key: 'code', label: 'Code', width: '140px', render: (row) => <span className="font-mono text-sm text-gray-700 break-all">{row.code}</span> },
+    {
+      key: 'price',
+      label: 'Price',
+      width: '110px',
+      render: (row) => (formatPrice(row.price)
+        ? <span className="tabular-nums text-gray-900">{formatPrice(row.price)}</span>
+        : <span className="text-gray-400">Not set</span>),
+    },
     {
       key: 'status',
       label: 'Status',

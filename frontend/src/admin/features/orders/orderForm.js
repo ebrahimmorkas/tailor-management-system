@@ -10,24 +10,36 @@
 //                                          without sub types
 // } }
 //
-// Block: { sets: MeasurementSet[] }     - 1..limits.measurementSetsMax, in order
-//                                          (shown as "Measurement 1", "2", ...)
+// Block: {
+//   sets:   MeasurementSet[]  - 1..limits.measurementSetsMax, in order
+//                               (shown as "Measurement 1", "2", ...)
+//   amount: string | null     - the sub type's amount as typed over the
+//                               calculated one; null = use the calculated one
+// }
 //
 // MeasurementSet: {
 //   id:          string                       - stable key for this screen only
 //   values:      { [measurementId]: string }  - free text, optional
 //   description: string                       - optional
 //   quantity:    string                       - whole number, required
-//   price:       string                       - price for ONE piece, optional
 //   embroideries, makkhis: Array<{ id, quantity }>
 //                - designs tagged on this set; quantity = how many of the
 //                  set's pieces use it. A piece has at most one of each kind,
 //                  so a kind's quantities add up to at most the set's.
 // }
 //
-// Nothing above a set is typed: a sub type's quantity / amount and a cloth's
-// total quantity / subtotal are sums of the sets (amount = quantity x price).
-// Money is added up in whole cents so decimals never drift (0.1 + 0.2).
+// Pricing (all in whole cents, so decimals never drift):
+//   a block's calculated amount = its pieces x the price for one piece (the
+//     sub type's, or the cloth's for BASE_BLOCK; none set = 0)
+//     + for every INCLUDED design kind, each tag's pieces x that design's price
+//   a block's amount = what was typed over it, else the calculated amount
+//   a cloth's subtotal = the sum of its blocks' amounts
+// A typed amount is kept when quantities or tags change later; the screen
+// shows the new calculated amount next to it with a reset.
+
+import { sanitizePriceInput, priceTextToCents, priceToCents, formatAmount } from '../../../utils/price';
+
+export { formatAmount };
 
 export const BASE_BLOCK = '_base';
 export const DEFAULT_QUANTITY = '1';
@@ -68,13 +80,12 @@ export const createSet = () => ({
   values: {},
   description: '',
   quantity: DEFAULT_QUANTITY,
-  price: '',
   embroideries: [],
   makkhis: [],
 });
 
-/** A block with one empty set. */
-export const createBlock = () => ({ sets: [createSet()] });
+/** A block with one empty set, priced automatically. */
+export const createBlock = () => ({ sets: [createSet()], amount: null });
 
 /** A fresh section: the sub type with precedence 1 (the first) pre-selected. */
 export const createSection = (clothType, subTypesEnabled) => {
@@ -102,7 +113,6 @@ export const setHasMeasurements = (set) => Object.values(set.values).some((value
 export const setHasData = (set) => !!set && (
   setHasMeasurements(set)
   || set.description.trim() !== ''
-  || set.price.trim() !== ''
   || set.quantity.trim() !== DEFAULT_QUANTITY
   || set.embroideries.length > 0
   || set.makkhis.length > 0
@@ -115,7 +125,7 @@ export const sectionHasTags = (section, kind) => {
 };
 
 /** Whether discarding the block (a sub type) would lose something. */
-export const blockHasData = (block) => !!block && block.sets.some(setHasData);
+export const blockHasData = (block) => !!block && (block.amount !== null || block.sets.some(setHasData));
 
 /** Whether discarding the section would lose something the user typed. */
 export const sectionHasData = (section) => !!section && Object.values(section.blocks).some(blockHasData);
@@ -123,17 +133,8 @@ export const sectionHasData = (section) => !!section && Object.values(section.bl
 /** Digits only, at most as many as quantityMax has. */
 export const sanitizeQuantity = (text, limits) => text.replace(/\D/g, '').slice(0, String(limits.quantityMax).length);
 
-/**
- * Digits and one dot, at most priceDecimals decimals; the typed text is kept
- * as-is otherwise (so "12." can still become "12.5").
- */
-export const sanitizePrice = (text, limits) => {
-  const cleaned = text.replace(/[^\d.]/g, '');
-  const [whole, ...rest] = cleaned.split('.');
-  const wholeDigits = whole.slice(0, String(Math.floor(limits.priceMax)).length);
-  if (!rest.length) return wholeDigits;
-  return `${wholeDigits}.${rest.join('').slice(0, limits.priceDecimals)}`;
-};
+/** A typed amount: digits and one dot, within the amount limits. */
+export const sanitizeAmount = (text, limits) => sanitizePriceInput(text, { max: limits.amountMax, decimals: limits.amountDecimals });
 
 /** At most descriptionMaxLength characters. */
 export const sanitizeDescription = (text, limits) => text.slice(0, limits.descriptionMaxLength);
@@ -143,47 +144,86 @@ const QUANTITY_PATTERN = /^\d+$/;
 /** How many pieces the tags cover (invalid quantities count as 0). */
 export const taggedPieces = (tags) => tags.reduce((sum, tag) => sum + (QUANTITY_PATTERN.test(tag.quantity) ? Number(tag.quantity) : 0), 0);
 
-const PRICE_PATTERN = /^(\d+)(?:\.(\d{0,2}))?$/;
-
 /** A valid whole quantity, else 0 (so totals never show NaN). */
 const quantityOf = (text) => {
   const trimmed = text.trim();
   return QUANTITY_PATTERN.test(trimmed) ? Number(trimmed) : 0;
 };
 
-/** The price in whole cents ("450.5" -> 45050), else 0. */
-const priceCentsOf = (text) => {
-  const match = PRICE_PATTERN.exec(text.trim());
-  if (!match) return 0;
-  return Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
-};
+/** One set's pieces. */
+export const setQuantity = (set) => quantityOf(set.quantity);
 
-const ZERO = Object.freeze({ quantity: 0, amountCents: 0 });
-const addTotals = (a, b) => ({ quantity: a.quantity + b.quantity, amountCents: a.amountCents + b.amountCents });
+/** A design's price for one piece in cents; a design no longer active / without a price = 0. */
+const designCentsOf = (catalog, id) => priceToCents(catalog?.byId.get(id)?.price) ?? 0;
 
-/** One set's quantity and amount (quantity x price) in cents. */
-export const setTotals = (set) => {
-  const quantity = quantityOf(set.quantity);
-  return { quantity, amountCents: quantity * priceCentsOf(set.price) };
-};
+/**
+ * The designs' share of one set, in cents: every tag's pieces x that design's
+ * price, for the kinds the section includes.
+ */
+export const setDesignCents = (set, include, designCatalog) => DESIGN_KINDS.reduce((sum, { kind, field }) => {
+  if (!include[kind]) return sum;
+  const catalog = designCatalog[kind];
+  return sum + set[field].reduce((kindSum, tag) => (
+    kindSum + (QUANTITY_PATTERN.test(tag.quantity) ? Number(tag.quantity) : 0) * designCentsOf(catalog, tag.id)
+  ), 0);
+}, 0);
 
-/** A sub type's quantity and amount: the sums of its sets. */
-export const blockTotals = (block) => block.sets.reduce((totals, set) => addTotals(totals, setTotals(set)), ZERO);
-
-/** A cloth's total quantity and subtotal (cents): the sums of its blocks. */
-export const sectionTotals = (section) => Object.values(section.blocks)
-  .reduce((totals, block) => addTotals(totals, blockTotals(block)), ZERO);
-
-/** Plain number from cents: whole amounts without decimals ("1250"), otherwise two ("1250.50"). */
-export const formatAmount = (cents) => {
-  const whole = Math.floor(cents / 100);
-  const fraction = cents % 100;
-  return fraction ? `${whole}.${String(fraction).padStart(2, '0')}` : String(whole);
+/**
+ * The price for one piece of a block, in cents (null = not set): the sub
+ * type's, or the cloth's own for BASE_BLOCK.
+ */
+export const blockUnitCents = (clothType, blockKey) => {
+  if (blockKey === BASE_BLOCK) return priceToCents(clothType.price);
+  const subType = clothType.subTypes.find((s) => s._id === blockKey);
+  return priceToCents(subType?.price);
 };
 
 /**
- * { quantity?, price?, description?, embroideries?, makkhis? } messages for
- * one set. Tags of a kind the section does not include are not checked.
+ * A block's figures:
+ *   quantity        - pieces in all its sets
+ *   clothCents      - quantity x the price for one piece
+ *   designCents     - the tagged designs' share
+ *   calculatedCents - clothCents + designCents
+ *   amountCents     - the typed amount when there is one (an invalid one
+ *                     counts as 0), else calculatedCents
+ *   overridden      - an amount was typed over the calculated one
+ */
+export const blockSummary = (block, unitCents, include, designCatalog) => {
+  let quantity = 0;
+  let designCents = 0;
+  block.sets.forEach((set) => {
+    quantity += setQuantity(set);
+    designCents += setDesignCents(set, include, designCatalog);
+  });
+  const clothCents = quantity * (unitCents ?? 0);
+  const calculatedCents = clothCents + designCents;
+  const overridden = block.amount !== null;
+  const amountCents = overridden ? (priceTextToCents(block.amount) ?? 0) : calculatedCents;
+  return { quantity, clothCents, designCents, calculatedCents, amountCents, overridden };
+};
+
+/** A cloth's total quantity and subtotal (cents): the sums of its blocks. */
+export const sectionTotals = (section, clothType, include, designCatalog) => Object.entries(section.blocks)
+  .reduce((totals, [blockKey, block]) => {
+    const summary = blockSummary(block, blockUnitCents(clothType, blockKey), include, designCatalog);
+    return { quantity: totals.quantity + summary.quantity, amountCents: totals.amountCents + summary.amountCents };
+  }, { quantity: 0, amountCents: 0 });
+
+/** Message for a block's typed amount, or '' (also '' while it is calculated). */
+export const validateBlockAmount = (block, limits) => {
+  if (block.amount === null) return '';
+  const text = block.amount.trim();
+  if (!text) return 'Enter the amount, or reset it to the calculated one.';
+  const cents = priceTextToCents(text);
+  if (cents === null) return 'Enter a valid amount (e.g. 1250 or 1250.50).';
+  if (cents < Math.round(limits.amountMin * 100)) return `Amount cannot be below ${limits.amountMin}.`;
+  if (cents > Math.round(limits.amountMax * 100)) return `Amount must be at most ${limits.amountMax}.`;
+  return '';
+};
+
+/**
+ * { quantity?, description?, embroideries?, makkhis? } messages for one set.
+ * Tags of a kind the section does not include are not checked.
  */
 export const validateSet = (set, limits, include = NO_DESIGNS) => {
   const errors = {};
@@ -193,14 +233,6 @@ export const validateSet = (set, limits, include = NO_DESIGNS) => {
     const value = Number(quantity);
     if (!QUANTITY_PATTERN.test(quantity) || value < limits.quantityMin) errors.quantity = `Quantity must be at least ${limits.quantityMin}.`;
     else if (value > limits.quantityMax) errors.quantity = `Quantity must be at most ${limits.quantityMax}.`;
-  }
-
-  const price = set.price.trim();
-  if (price) {
-    const value = Number(price);
-    if (!/^\d+(\.\d+)?$/.test(price) || Number.isNaN(value)) errors.price = 'Enter a valid price (e.g. 450 or 450.50).';
-    else if (value < limits.priceMin) errors.price = `Price cannot be below ${limits.priceMin}.`;
-    else if (value > limits.priceMax) errors.price = `Price must be at most ${limits.priceMax}.`;
   }
 
   if (set.description.length > limits.descriptionMaxLength) {
@@ -226,10 +258,11 @@ export const validateSet = (set, limits, include = NO_DESIGNS) => {
 /** Whether the set has a problem to fix. */
 export const setHasErrors = (set, limits, include = NO_DESIGNS) => Object.keys(validateSet(set, limits, include)).length > 0;
 
-/** Whether any set of the block has a problem to fix. */
-export const blockHasErrors = (block, limits, include = NO_DESIGNS) => block.sets.some((set) => setHasErrors(set, limits, include));
+/** Whether the block's amount or any of its sets has a problem to fix. */
+export const blockHasErrors = (block, limits, include = NO_DESIGNS) => validateBlockAmount(block, limits) !== ''
+  || block.sets.some((set) => setHasErrors(set, limits, include));
 
-/** Whether any set of the section has a problem to fix. */
+/** Whether any block of the section has a problem to fix. */
 export const sectionHasErrors = (section, limits, available = ALL_DESIGNS) => {
   const include = includedDesigns(section, available);
   return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include));

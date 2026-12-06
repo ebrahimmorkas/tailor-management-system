@@ -4,10 +4,14 @@ import Button from '../Buttons/Button';
 import MoveButtons from '../MoveButtons';
 
 let keySeed = 0;
-/** A new list row: { key, value }. Use it to build the initial `items` too. */
-export const createOrderedListItem = (value = '') => {
+/**
+ * A new list row: { key, value, ...extra }. Use it to build the initial
+ * `items` too; `extra` carries the extraField value (e.g. { price: '450' })
+ * and anything else the parent keeps on a row (e.g. a saved record's id).
+ */
+export const createOrderedListItem = (value = '', extra = {}) => {
   keySeed += 1;
-  return { key: `item-${Date.now().toString(36)}-${keySeed}`, value };
+  return { ...extra, key: `item-${Date.now().toString(36)}-${keySeed}`, value };
 };
 
 const RemoveIcon = () => (
@@ -38,6 +42,17 @@ const RemoveIcon = () => (
  * @param {boolean} [props.required]
  * @param {boolean} [props.disabled]
  * @param {boolean} [props.numbered=true] - show the 1, 2, 3 position badges
+ * @param {Object} [props.extraField] - an optional second box on every row
+ *   (e.g. a price next to a name), stored on each item under `extraField.key`.
+ *   Side by side from the sm breakpoint, stacked below it.
+ * @param {string} props.extraField.key - item property, e.g. 'price'
+ * @param {string} props.extraField.label - e.g. 'Price' (placeholder + accessible name)
+ * @param {string} [props.extraField.placeholder] - defaults to the label
+ * @param {string} [props.extraField.inputMode] - e.g. 'decimal'
+ * @param {number} [props.extraField.maxLength]
+ * @param {boolean} [props.extraField.required] - adds a * to the placeholder
+ * @param {(text: string) => string} [props.extraField.sanitize] - applied to every keystroke
+ * @param {Object<number, string>} [props.extraErrors] - error of the extra box per row index
  */
 const OrderedListInput = ({
   id,
@@ -55,6 +70,8 @@ const OrderedListInput = ({
   required = false,
   disabled = false,
   numbered = true,
+  extraField = null,
+  extraErrors = {},
 }) => {
   // The row to focus after an add / move (by key, so it survives re-renders).
   const [focusKey, setFocusKey] = useState(null);
@@ -72,14 +89,15 @@ const OrderedListInput = ({
 
   const addAt = (index) => {
     if (atMax || disabled) return;
-    const item = createOrderedListItem('');
+    const item = createOrderedListItem('', extraField ? { [extraField.key]: '' } : {});
     const next = [...items.slice(0, index), item, ...items.slice(index)];
     onChange(next);
     setFocusKey(item.key);
   };
 
-  const updateAt = (index, value) => {
-    onChange(items.map((item, i) => (i === index ? { ...item, value } : item)));
+  // field: 'value' (the main box) or extraField.key.
+  const updateAt = (index, value, field = 'value') => {
+    onChange(items.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
   };
 
   const removeAt = (index) => {
@@ -140,21 +158,48 @@ const OrderedListInput = ({
                     {index + 1}
                   </span>
                 )}
-                <div className="min-w-0 flex-1">
-                  <InputField
-                    id={`${id}-${index}`}
-                    name={`${id}-${index}`}
-                    value={item.value}
-                    placeholder={placeholder}
-                    maxLength={maxLength}
-                    disabled={disabled}
-                    autoComplete="off"
-                    aria-label={rowLabel}
-                    data-item-key={item.key}
-                    error={rowError}
-                    onChange={(e) => updateAt(index, e.target.value)}
-                    onKeyDown={(e) => handleKeyDown(e, index)}
-                  />
+                <div className={`min-w-0 flex-1 ${extraField ? 'flex flex-col gap-2 sm:flex-row sm:items-start' : ''}`}>
+                  <div className="min-w-0 flex-1">
+                    <InputField
+                      id={`${id}-${index}`}
+                      name={`${id}-${index}`}
+                      value={item.value}
+                      placeholder={placeholder}
+                      maxLength={maxLength}
+                      disabled={disabled}
+                      autoComplete="off"
+                      aria-label={rowLabel}
+                      data-item-key={item.key}
+                      error={rowError}
+                      className="w-full"
+                      onChange={(e) => updateAt(index, e.target.value)}
+                      onKeyDown={(e) => handleKeyDown(e, index)}
+                    />
+                  </div>
+                  {extraField && (
+                    <div className="w-full min-w-0 sm:w-32 sm:shrink-0">
+                      <InputField
+                        id={`${id}-${index}-${extraField.key}`}
+                        name={`${id}-${index}-${extraField.key}`}
+                        value={item[extraField.key] ?? ''}
+                        placeholder={`${extraField.placeholder || extraField.label}${extraField.required ? ' *' : ''}`}
+                        maxLength={extraField.maxLength}
+                        inputMode={extraField.inputMode}
+                        disabled={disabled}
+                        autoComplete="off"
+                        aria-label={`${extraField.label} of ${item.value || rowLabel}`}
+                        aria-required={extraField.required || undefined}
+                        error={extraErrors[index]}
+                        className="w-full"
+                        onChange={(e) => updateAt(
+                          index,
+                          extraField.sanitize ? extraField.sanitize(e.target.value) : e.target.value,
+                          extraField.key
+                        )}
+                        onKeyDown={(e) => handleKeyDown(e, index)}
+                      />
+                    </div>
+                  )}
                 </div>
                 <div className="mt-1.5 flex shrink-0 items-center gap-1">
                   <MoveButtons

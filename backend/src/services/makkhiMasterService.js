@@ -4,7 +4,7 @@ import recordImagesService from './common/recordImagesService.js';
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { name: 1, code: 1, description: 1, precedence: 1, images: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { name: 1, code: 1, description: 1, price: 1, precedence: 1, images: 1, status: 1, createdAt: 1, updatedAt: 1 };
 
 // Where this module's images go and which CompanyMaster fields limit them
 // (services/common/recordImagesService.js).
@@ -222,7 +222,7 @@ const fetchMakkhiById = async (vendorId, id) => {
  * BEFORE the lock (uploads are slow); if the record is then not created, they
  * are discarded.
  */
-const createMakkhi = async (vendorId, companyMasterData, { name, code, description, precedence }, userId, { files, imageOrder, websiteMasterData } = {}) => {
+const createMakkhi = async (vendorId, companyMasterData, { name, code, price, description, precedence }, userId, { files, imageOrder, websiteMasterData } = {}) => {
     try {
         const limit = resolveLimit(companyMasterData);
         const scope = scopeOf(vendorId);
@@ -264,6 +264,7 @@ const createMakkhi = async (vendorId, companyMasterData, { name, code, descripti
                     nameKey,
                     code,
                     codeKey: code,
+                    price,
                     description,
                     precedence: position,
                     images,
@@ -282,7 +283,7 @@ const createMakkhi = async (vendorId, companyMasterData, { name, code, descripti
 
                 const { _id, status, createdAt, updatedAt } = created.value;
                 return common.returnResult(true, 201, 'Makkhi created successfully', {
-                    makkhi: { _id, name, code, description, precedence: position, images, status, createdAt, updatedAt }
+                    makkhi: { _id, name, code, price, description, precedence: position, images, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
@@ -301,14 +302,14 @@ const createMakkhi = async (vendorId, companyMasterData, { name, code, descripti
 };
 
 /**
- * Replaces name, code, description and images and, when `precedence` is
+ * Replaces name, code, price, description and images and, when `precedence` is
  * given, moves the record there (past the end = last; the rows in between
  * shift). Images: the new files + optional imageOrder (none = keep the
  * current ones and add the new ones after them). New files are uploaded
  * BEFORE the lock; on success the images dropped from the record are
  * discarded, otherwise the new uploads are.
  */
-const updateMakkhi = async (vendorId, id, { name, code, description, precedence }, userId, { files, imageOrder, companyMasterData, websiteMasterData } = {}) => {
+const updateMakkhi = async (vendorId, id, { name, code, price, description, precedence }, userId, { files, imageOrder, companyMasterData, websiteMasterData } = {}) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid makkhi id.');
         const nameKey = toNameKey(name);
@@ -343,7 +344,7 @@ const updateMakkhi = async (vendorId, id, { name, code, description, precedence 
 
                 const updated = await settle(MakkhiMaster.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, code, codeKey: code, description, images: finalImages.meta.images, updatedBy: userId || null } },
+                    { $set: { name, nameKey, code, codeKey: code, price, description, images: finalImages.meta.images, updatedBy: userId || null } },
                     { runValidators: true }
                 ));
                 if (updated.error) {

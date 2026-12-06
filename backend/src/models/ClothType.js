@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import { priceField } from './common/price.js';
 
 export const CLOTH_TYPE_NAME_MIN_LENGTH = 1;
 export const CLOTH_TYPE_NAME_MAX_LENGTH = 100;
@@ -40,6 +41,10 @@ const clothTypeSchema = new mongoose.Schema({
         required: true,
         min: 1
     },
+    // Price for one piece, used on orders when the type is ordered without a
+    // sub type (it has none, or sub types are off for the vendor). Optional:
+    // a type whose sub types carry the prices needs none. null = not set.
+    price: priceField(),
 
     ...auditFields
 }, {

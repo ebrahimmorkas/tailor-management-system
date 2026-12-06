@@ -5,7 +5,7 @@ import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceSer
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { name: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { name: 1, price: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
 
 const SORTS = {
     precedence: { precedence: 1, _id: 1 },
@@ -145,7 +145,7 @@ const findLiveType = async (vendorId, id, projection = PROJECTION) => {
  * name check and the numbering all run under the list lock, so simultaneous
  * creates can neither pass the limit nor share a position.
  */
-const createClothType = async (vendorId, companyMasterData, { name, precedence }, userId) => {
+const createClothType = async (vendorId, companyMasterData, { name, price = null, precedence }, userId) => {
     try {
         const limit = resolveLimit(companyMasterData);
         const scope = typeScope(vendorId);
@@ -170,6 +170,7 @@ const createClothType = async (vendorId, companyMasterData, { name, precedence }
                     vendorId,
                     name,
                     nameKey,
+                    price,
                     precedence: position,
                     status: 'A',
                     createdBy: userId || null,
@@ -185,7 +186,7 @@ const createClothType = async (vendorId, companyMasterData, { name, precedence }
 
                 const { _id, status, createdAt, updatedAt } = outcome.value;
                 return common.returnResult(true, 201, 'Type created successfully', {
-                    type: { _id, name, precedence: position, status, createdAt, updatedAt }
+                    type: { _id, name, price, precedence: position, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
@@ -197,10 +198,10 @@ const createClothType = async (vendorId, companyMasterData, { name, precedence }
 };
 
 /**
- * Renames a type and, when `precedence` is given, moves it there (past the
- * end = last; the rows in between shift).
+ * Saves a type's name and price (null = no price) and, when `precedence` is
+ * given, moves it there (past the end = last; the rows in between shift).
  */
-const updateClothType = async (vendorId, id, { name, precedence }, userId) => {
+const updateClothType = async (vendorId, id, { name, price = null, precedence }, userId) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid type id.');
         const scope = typeScope(vendorId);
@@ -217,7 +218,7 @@ const updateClothType = async (vendorId, id, { name, precedence }, userId) => {
 
                 const outcome = await settle(ClothType.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, updatedBy: userId || null } },
+                    { $set: { name, nameKey, price, updatedBy: userId || null } },
                     { runValidators: true }
                 ));
                 if (outcome.error) {

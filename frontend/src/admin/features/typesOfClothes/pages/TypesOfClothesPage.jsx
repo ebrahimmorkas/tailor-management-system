@@ -16,6 +16,7 @@ import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import UsageBar from '../../../../components/common/UsageBar';
 import { useToast } from '../../../../components/common/Toast';
 import { formatZonedDate } from '../../../../utils/zonedDate';
+import { formatPrice } from '../../../../utils/price';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
@@ -137,16 +138,16 @@ const TypesOfClothesPage = () => {
   // Arrows only when the vendor sees the true order: every row, in precedence order.
   const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async ({ name, precedence, subTypes }) => {
+  const handleSave = async ({ name, price, precedence, subTypes }) => {
     try {
       const editedType = formState.type;
       if (editedType) {
-        await api.updateType(editedType._id, { name, precedence, subTypes });
+        await api.updateType(editedType._id, { name, price, precedence, subTypes });
         toast.success(subTypes ? 'Type and sub types updated.' : 'Type updated.');
         // Its open sub type panel shows the new list.
         if (subTypes) setPanelSignals((prev) => ({ ...prev, [editedType._id]: (prev[editedType._id] || 0) + 1 }));
       } else {
-        await api.createType({ name, precedence, subTypes });
+        await api.createType({ name, price, precedence, subTypes });
         toast.success(subTypes?.length ? `Type added with ${subTypes.length} sub type(s).` : 'Type added.');
       }
       setFormState({ open: false, type: null });
@@ -225,6 +226,8 @@ const TypesOfClothesPage = () => {
   const renderTypeRow = (type) => {
     const isOpen = expanded.has(type._id);
     const busy = busyId === type._id;
+    const price = formatPrice(type.price);
+    const hasSubTypes = subTypeAccess?.visible && type.subTypeCount > 0;
     return (
       <li key={type._id} className="border-b border-gray-100 last:border-b-0">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -243,6 +246,10 @@ const TypesOfClothesPage = () => {
           <div className="min-w-0 flex-1">
             <p className="font-medium text-gray-900 break-words">{type.name}</p>
             <p className="text-xs text-gray-500">
+              {price
+                ? <span className="font-medium text-gray-700">Price {price}</span>
+                : <span>{hasSubTypes ? 'Priced by sub type' : 'No price set'}</span>}
+              {' · '}
               {subTypeAccess?.visible && `${type.subTypeCount ?? 0} sub type${type.subTypeCount === 1 ? '' : 's'} · `}
               Created {formatZonedDate(type.createdAt)}
             </p>

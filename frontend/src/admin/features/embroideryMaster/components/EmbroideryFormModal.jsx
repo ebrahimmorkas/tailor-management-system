@@ -6,6 +6,7 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import ImageListInput from '../../../../components/common/ImageListInput';
 import { useErrorToast } from '../../../../components/common/Toast';
+import { sanitizePriceInput, priceError, priceTextToNumber, formatPrice } from '../../../../utils/price';
 
 // Same limits as backend/src/models/EmbroideryMaster.js - the backend validates again.
 export const EMBROIDERY_NAME_MAX_LENGTH = 100;
@@ -25,14 +26,14 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit an embroidery: name, code, optional description and position
+ * Create / edit an embroidery: name, code, price, optional description and position
  * (precedence). The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.embroidery - the one being edited, or null to create
  * @param {number} props.total - records in the list now (for the position hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
- * @param {(values: { name, code, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {(values: { name, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
@@ -41,6 +42,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
   const isEdit = !!embroidery;
   const [name, setName] = useState(embroidery?.name || '');
   const [code, setCode] = useState(embroidery?.code || '');
+  const [price, setPrice] = useState(() => formatPrice(embroidery?.price));
   const [description, setDescription] = useState(embroidery?.description || '');
   const [precedence, setPrecedence] = useState(embroidery ? String(embroidery.precedence ?? '') : '');
   const [images, setImages] = useState(() => toImageItems(embroidery?.images));
@@ -62,6 +64,8 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     if (!values.code) found.code = 'Code is required.';
     else if (values.code.length > EMBROIDERY_CODE_MAX_LENGTH) found.code = `Code must be at most ${EMBROIDERY_CODE_MAX_LENGTH} characters long.`;
     else if (!CODE_PATTERN.test(values.code)) found.code = 'Code can contain only letters, numbers, - and _ (no spaces).';
+    const priceProblem = priceError(price, { required: true });
+    if (priceProblem) found.price = priceProblem;
     if (values.description.length > EMBROIDERY_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${EMBROIDERY_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
@@ -84,6 +88,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
 
     const unchangedPosition = isEdit && Number(precedence) === embroidery.precedence;
     if (isEdit && unchangedPosition && values.name === embroidery.name && values.code === embroidery.code
+      && priceTextToNumber(price) === (embroidery.price ?? null)
       && values.description === (embroidery.description || '') && sameImages(images, embroidery.images)) {
       onClose();
       return;
@@ -94,7 +99,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     setProgress(hasNewImages ? 0 : null);
     // Edit: only send a changed position (missing = keep its place).
     const result = await onSubmit(
-      { ...values, precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, price: priceTextToNumber(price), precedence: unchangedPosition ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -103,7 +108,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
       if (imageOrderError) fieldErrors.images = imageOrderError;
-      const hasFieldError = ['name', 'code', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
+      const hasFieldError = ['name', 'code', 'price', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
       // A duplicate name / code comes back as a 409 message - show it on the
       // field; an image problem (size, format, count) on the images.
       const message = result.message || 'Could not save the embroidery.';
@@ -173,6 +178,26 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
             clearError('code');
           }}
         />
+        <div>
+          <InputField
+            label="Price for one piece"
+            name="price"
+            id="embroidery-price"
+            placeholder="e.g. 300"
+            value={price}
+            inputMode="decimal"
+            required
+            autoComplete="off"
+            error={errors.price}
+            onChange={(e) => {
+              setPrice(sanitizePriceInput(e.target.value));
+              clearError('price');
+            }}
+          />
+          {!errors.price && (
+            <p className="mt-1 text-xs text-gray-500">Added to an order's amount for every piece this embroidery is tagged on. It can still be changed on each order.</p>
+          )}
+        </div>
         <div>
           <TextArea
             label="Description (optional)"

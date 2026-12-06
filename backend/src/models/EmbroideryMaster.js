@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
 import { recordImagesField } from './common/recordImages.js';
+import { priceField } from './common/price.js';
 
 export const EMBROIDERY_NAME_MIN_LENGTH = 1;
 export const EMBROIDERY_NAME_MAX_LENGTH = 100;
@@ -73,6 +74,9 @@ const embroideryMasterSchema = new mongoose.Schema({
         required: true,
         min: 1
     },
+    // Charge for ONE piece carrying this embroidery - added to an order's
+    // calculated amount for every piece it is tagged on.
+    price: priceField({ required: true }),
 
     ...recordImagesField,
 

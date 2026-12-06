@@ -13,18 +13,21 @@ import ReadOnlyField from '../../../../components/common/ReadOnlyField';
 import QuantityPickerModal from '../../../../components/common/QuantityPickerModal';
 import { DeleteIcon } from '../../../../components/common/tables/actionIcons';
 import { MEASUREMENT_COLOR } from '../orderColors';
+import { formatPrice } from '../../../../utils/price';
 import {
   BASE_BLOCK,
   DESIGN_KINDS,
   createSet,
-  blockTotals,
-  setTotals,
+  blockSummary,
+  blockUnitCents,
+  setQuantity,
   setHasErrors,
   blockHasErrors,
   sectionHasTags,
   taggedPieces,
   formatAmount,
   validateSet,
+  validateBlockAmount,
 } from '../orderForm';
 
 const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
@@ -32,6 +35,8 @@ const setLabel = (index) => `Measurement ${index + 1}`;
 const summaryLine = (parts) => parts.filter(Boolean).join(' · ');
 const filledCount = (fields, values) => fields.reduce((count, field) => count + (values[field.key]?.trim() ? 1 : 0), 0);
 const TAG_BADGE = Object.freeze({ embroidery: 'purple', makkhi: 'green' });
+// The price line under each design in the picker.
+const designPriceMeta = (item) => (formatPrice(item.price) ? `Price ${formatPrice(item.price)} per piece` : 'No price set');
 
 const PlusIcon = () => (
   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -65,27 +70,28 @@ export const ClothSectionTitle = ({ position, name, color, subTypeCount, totalQu
 );
 
 // The accordion header of one sub type: a coloured "Sub type" label (so it
-// never reads as a cloth), its name and summary.
-const SubTypeTitle = ({ name, block, color, hasErrors }) => {
-  const { quantity, amountCents } = blockTotals(block);
-  return (
-    <span className="flex min-w-0 flex-col">
-      <span className="flex min-w-0 items-center gap-2">
-        <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${color.subPill}`}>Sub type</span>
-        <span className="truncate text-sm font-semibold text-gray-900">{name}</span>
-        {hasErrors && <Badge variant="red" size="sm">Check</Badge>}
-      </span>
-      <span className="truncate text-xs font-normal text-gray-500">
-        {summaryLine([plural(block.sets.length, 'measurement'), `Qty ${quantity}`, `Amount ${formatAmount(amountCents)}`])}
-      </span>
+// never reads as a cloth), its name and summary (summary = blockSummary()).
+const SubTypeTitle = ({ name, block, summary, color, hasErrors }) => (
+  <span className="flex min-w-0 flex-col">
+    <span className="flex min-w-0 items-center gap-2">
+      <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${color.subPill}`}>Sub type</span>
+      <span className="truncate text-sm font-semibold text-gray-900">{name}</span>
+      {hasErrors && <Badge variant="red" size="sm">Check</Badge>}
     </span>
-  );
-};
+    <span className="truncate text-xs font-normal text-gray-500">
+      {summaryLine([
+        plural(block.sets.length, 'measurement'),
+        `Qty ${summary.quantity}`,
+        `Amount ${formatAmount(summary.amountCents)}${summary.overridden ? ' (edited)' : ''}`,
+      ])}
+    </span>
+  </span>
+);
 
 // The header of one measurement set: a numbered slate square, then
-// "Measurement 2 · Qty 1 · Amount 500 · 4/10 filled · 1 embroidery".
+// "Measurement 2 · Qty 1 · 4/10 filled · 1 embroidery".
 const SetTitle = ({ index, set, fields, include, hasErrors }) => {
-  const { quantity, amountCents } = setTotals(set);
+  const quantity = setQuantity(set);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
       <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs font-semibold ${MEASUREMENT_COLOR.number}`} aria-hidden="true">
@@ -99,7 +105,6 @@ const SetTitle = ({ index, set, fields, include, hasErrors }) => {
         <span className="truncate text-xs font-normal text-gray-500">
           {summaryLine([
             `Qty ${quantity}`,
-            `Amount ${formatAmount(amountCents)}`,
             fields.length ? `${filledCount(fields, set.values)}/${fields.length} filled` : null,
             ...DESIGN_KINDS.map(({ kind, field, label, plural: many }) => (
               include[kind] && set[field].length ? plural(set[field].length, label.toLowerCase(), many) : null
@@ -152,8 +157,9 @@ const DesignTags = ({ design, tags, catalog, pieces, error, onAdd, onRemoveTag }
   );
 };
 
-// One measurement set: its quantity, price for one piece, every measurement,
-// the Embroidery / Makkhi tagged on it (when the cloth includes them), a
+// One measurement set: its quantity, every measurement, the Embroidery /
+// Makkhi tagged on it (when the cloth includes them, priced from their
+// masters into the sub type's amount), a
 // description and "copy measurements from" another set. Memoised with stable
 // handlers, so typing re-renders only the set being typed in.
 const MeasurementSet = memo(({
@@ -181,7 +187,7 @@ const MeasurementSet = memo(({
     [onSetValue, typeId, blockKey, setId]
   );
   const errors = useMemo(() => validateSet(set, limits, include), [set, limits, include]);
-  const { quantity, amountCents } = setTotals(set);
+  const quantity = setQuantity(set);
   const copyOptions = useMemo(
     () => setIds.flatMap((id, i) => (id === setId ? [] : [{ value: id, label: setLabel(i) }])),
     [setIds, setId]
@@ -204,25 +210,6 @@ const MeasurementSet = memo(({
           onChange={(e) => onSetField(typeId, blockKey, setId, 'quantity', e.target.value)}
           error={errors.quantity || ''}
           className="w-full min-w-0"
-        />
-        <InputField
-          id={`${idPrefix}-price`}
-          name={`${idPrefix}-price`}
-          label="Price for one piece"
-          inputMode="decimal"
-          autoComplete="off"
-          placeholder="Optional"
-          value={set.price}
-          onChange={(e) => onSetField(typeId, blockKey, setId, 'price', e.target.value)}
-          error={errors.price || ''}
-          className="w-full min-w-0"
-        />
-        <ReadOnlyField
-          id={`${idPrefix}-amount`}
-          label="Amount"
-          value={formatAmount(amountCents)}
-          hint={set.price.trim() ? `${quantity} × ${set.price.trim()}` : 'Quantity × price for one piece'}
-          className="col-span-2 md:col-span-1"
         />
       </div>
 
@@ -298,6 +285,8 @@ const MeasurementSet = memo(({
           quantityLabel="Pieces"
           itemNoun={picker.label.toLowerCase()}
           emptyText={`There is no active ${picker.label.toLowerCase()} in ${picker.label} Master yet.`}
+          showImages
+          getItemMeta={designPriceMeta}
           onSave={(picks) => {
             onTagsChange(typeId, blockKey, setId, picker.field, picks);
             setPickerKind(null);
@@ -310,14 +299,23 @@ const MeasurementSet = memo(({
 });
 MeasurementSet.displayName = 'MeasurementSet';
 
+// What the amount is made of: "2 × 450 + designs 300".
+const amountBreakdown = (summary, unitCents) => {
+  const parts = [unitCents === null ? 'No price for one piece set' : `${summary.quantity} × ${formatAmount(unitCents)}`];
+  if (summary.designCents) parts.push(`designs ${formatAmount(summary.designCents)}`);
+  return parts.join(' + ');
+};
+
 // The body of one sub type (or of a cloth without sub types): its read-only
-// quantity / amount (sub types only), its measurement sets as an accordion
-// (several open; the first and any new one open) and "Add another measurement".
+// quantity and price for one piece, its amount (calculated, can be typed
+// over, with a reset), its measurement sets as an accordion (several open;
+// all start closed, a newly added one opens) and "Add another measurement".
 const OrderItemBlock = memo(({
   typeId,
   blockKey,
   isSubType,
   block,
+  unitCents,
   fields,
   limits,
   includeEmbroidery,
@@ -325,15 +323,18 @@ const OrderItemBlock = memo(({
   designCatalog,
   onSetValue,
   onSetField,
+  onBlockAmount,
   onTagsChange,
   onAddSet,
   onRemoveSet,
   onCopySet,
   idPrefix,
 }) => {
-  const [openSetIds, setOpenSetIds] = useState(() => [block.sets[0]?.id].filter(Boolean));
+  const [openSetIds, setOpenSetIds] = useState([]);
   const include = useMemo(() => ({ embroidery: includeEmbroidery, makkhi: includeMakkhi }), [includeEmbroidery, includeMakkhi]);
-  const { quantity, amountCents } = blockTotals(block);
+  const summary = blockSummary(block, unitCents, include, designCatalog);
+  const amountError = validateBlockAmount(block, limits);
+  const noun = isSubType ? 'sub type' : 'cloth';
   const canAdd = block.sets.length < limits.measurementSetsMax;
   const canRemoveSet = block.sets.length > 1;
 
@@ -382,12 +383,42 @@ const OrderItemBlock = memo(({
 
   return (
     <div className="space-y-3">
-      {isSubType && (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <ReadOnlyField id={`${idPrefix}-quantity`} label="Quantity" value={quantity} hint="Sum of the measurements" />
-          <ReadOnlyField id={`${idPrefix}-amount`} label="Amount" value={formatAmount(amountCents)} hint="Sum of the measurements" />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <ReadOnlyField id={`${idPrefix}-quantity`} label="Quantity" value={summary.quantity} hint="Sum of the measurements" />
+        <ReadOnlyField
+          id={`${idPrefix}-unit-price`}
+          label="Price for one piece"
+          value={unitCents === null ? 'Not set' : formatAmount(unitCents)}
+          hint={unitCents === null ? 'Set it in Types of Clothes' : 'From Types of Clothes'}
+        />
+        <div className="col-span-2 min-w-0 md:col-span-1">
+          <InputField
+            id={`${idPrefix}-amount`}
+            name={`${idPrefix}-amount`}
+            label={`Amount for this ${noun}`}
+            inputMode="decimal"
+            autoComplete="off"
+            value={block.amount ?? formatAmount(summary.calculatedCents)}
+            onChange={(e) => onBlockAmount(typeId, blockKey, e.target.value)}
+            error={amountError}
+            className="w-full min-w-0 font-semibold tabular-nums"
+          />
+          {summary.overridden ? (
+            <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-amber-700">
+              <span>Edited · calculated {formatAmount(summary.calculatedCents)}</span>
+              <button
+                type="button"
+                onClick={() => onBlockAmount(typeId, blockKey, null)}
+                className="rounded font-medium text-blue-600 underline-offset-2 hover:text-blue-800 hover:underline focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                Reset to calculated
+              </button>
+            </p>
+          ) : (
+            !amountError && <p className="mt-1 truncate text-xs text-gray-500" title={amountBreakdown(summary, unitCents)}>{amountBreakdown(summary, unitCents)} · you can change it</p>
+          )}
         </div>
-      )}
+      </div>
 
       <Accordion
         id={`${idPrefix}-sets`}
@@ -405,7 +436,7 @@ const OrderItemBlock = memo(({
           Add another measurement
         </Button>
         {!canAdd && (
-          <span className="text-xs text-gray-500">Up to {limits.measurementSetsMax} measurements per {isSubType ? 'sub type' : 'cloth'}.</span>
+          <span className="text-xs text-gray-500">Up to {limits.measurementSetsMax} measurements per {noun}.</span>
         )}
       </div>
     </div>
@@ -422,10 +453,10 @@ OrderItemBlock.displayName = 'OrderItemBlock';
  * @param {Object} props
  * @param {number} props.position - 1-based place on the screen
  * @param {Object} props.color - this cloth's entry of CLOTH_COLORS
- * @param {{ _id, name, subTypes: Array<{ _id, name }> }} props.clothType
+ * @param {{ _id, name, price, subTypes: Array<{ _id, name, price }> }} props.clothType
  * @param {{ subTypeIds, includeEmbroidery, includeMakkhi, blocks }} props.section
  * @param {number} props.totalQuantity - sum of every set's quantity
- * @param {number} props.subtotalCents - sum of every set's quantity x price
+ * @param {number} props.subtotalCents - sum of the sub types' (blocks') amounts
  * @param {Array<{ key, label, placeholder }>} props.measurementFields
  * @param {boolean} props.subTypesEnabled
  * @param {boolean} props.embroideryAvailable - Embroidery Master assigned to the vendor
@@ -436,7 +467,8 @@ OrderItemBlock.displayName = 'OrderItemBlock';
  * @param {Function} props.onRemoveSubType - (typeId, subTypeId) => void
  * @param {Function} props.onIncludeChange - (typeId, 'embroidery'|'makkhi', checked) => void
  * @param {Function} props.onSetValue - (typeId, blockKey, setId, measurementId, value) => void
- * @param {Function} props.onSetField - (typeId, blockKey, setId, 'quantity'|'price'|'description', value) => void
+ * @param {Function} props.onSetField - (typeId, blockKey, setId, 'quantity'|'description', value) => void
+ * @param {Function} props.onBlockAmount - (typeId, blockKey, text|null) => void - null = back to the calculated amount
  * @param {Function} props.onTagsChange - (typeId, blockKey, setId, 'embroideries'|'makkhis', tags) => void
  * @param {Function} props.onAddSet - (typeId, blockKey, set) => void
  * @param {Function} props.onRemoveSet - (typeId, blockKey, setId, label) => void
@@ -460,6 +492,7 @@ const ClothSection = ({
   onIncludeChange,
   onSetValue,
   onSetField,
+  onBlockAmount,
   onTagsChange,
   onAddSet,
   onRemoveSet,
@@ -467,7 +500,8 @@ const ClothSection = ({
 }) => {
   const typeId = clothType._id;
   const showSubTypes = subTypesEnabled && clothType.subTypes.length > 0;
-  const [openSubTypeIds, setOpenSubTypeIds] = useState(() => section.subTypeIds.slice(0, 1));
+  // Every sub type starts closed - opened by hand.
+  const [openSubTypeIds, setOpenSubTypeIds] = useState([]);
   const subTypeOptions = useMemo(
     () => clothType.subTypes.map((subType) => ({ value: subType._id, label: subType.name })),
     [clothType.subTypes]
@@ -486,16 +520,13 @@ const ClothSection = ({
   const offeredDesigns = DESIGN_KINDS.filter(({ kind }) => available[kind]);
   const untagged = offeredDesigns.filter(({ kind }) => include[kind] && !sectionHasTags(section, kind));
 
-  const handleSubTypesChange = (ids) => {
-    // Newly picked sub types open.
-    const added = ids.filter((id) => !section.subTypeIds.includes(id));
-    if (added.length) setOpenSubTypeIds((prev) => [...prev, ...added]);
-    onSubTypesChange(typeId, ids);
-  };
+  // Newly picked sub types start closed too.
+  const handleSubTypesChange = (ids) => onSubTypesChange(typeId, ids);
 
   const blockProps = (blockKey) => ({
     typeId,
     blockKey,
+    unitCents: blockUnitCents(clothType, blockKey),
     fields: measurementFields,
     limits,
     includeEmbroidery: include.embroidery,
@@ -503,6 +534,7 @@ const ClothSection = ({
     designCatalog,
     onSetValue,
     onSetField,
+    onBlockAmount,
     onTagsChange,
     onAddSet,
     onRemoveSet,
@@ -518,7 +550,15 @@ const ClothSection = ({
       return [{
         key: subTypeId,
         className: `border-l-4 ${color.subEdge} ${color.subBg}`,
-        title: <SubTypeTitle name={name} block={block} color={color} hasErrors={blockHasErrors(block, limits, include)} />,
+        title: (
+          <SubTypeTitle
+            name={name}
+            block={block}
+            summary={blockSummary(block, blockUnitCents(clothType, subTypeId), include, designCatalog)}
+            color={color}
+            hasErrors={blockHasErrors(block, limits, include)}
+          />
+        ),
         actions: (
           <Tooltip content={`Remove ${name}`} portal>
             <Button variant="ghost" size="xs" isIconOnly ariaLabel={`Remove ${name}`} onClick={() => onRemoveSubType(typeId, subTypeId)}>
@@ -558,7 +598,7 @@ const ClothSection = ({
           id={`${idPrefix}-subtotal`}
           label="Subtotal"
           value={formatAmount(subtotalCents)}
-          hint="Quantity × price for one piece"
+          hint={showSubTypes ? 'Sum of the sub types\' amounts' : 'The amount below'}
           emphasis
         />
       </div>
@@ -587,7 +627,7 @@ const ClothSection = ({
       {showSubTypes ? (
         subTypeItems.length === 0 ? (
           <p className="rounded-lg border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500">
-            Select a sub type to enter its quantity, price and measurements.
+            Select a sub type to enter its measurements and amount.
           </p>
         ) : (
           <Accordion

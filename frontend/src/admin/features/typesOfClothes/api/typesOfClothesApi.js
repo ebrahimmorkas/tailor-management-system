@@ -25,22 +25,26 @@ const withPrecedence = (body, precedence) => (precedence === '' || precedence ==
  */
 export const getTypes = (params, signal) => apiRequest(`${BASE}/get-types?${toQuery(params)}`, { signal });
 
-/** subTypes (optional): the names of the sub types to create with it, in order. */
-export const createType = ({ name, precedence, subTypes }) =>
+/**
+ * price: number or null (no price). subTypes (optional): [{ name, price }] to
+ * create with it, in order.
+ */
+export const createType = ({ name, price, precedence, subTypes }) =>
   apiRequest(`${BASE}/create-type`, {
     method: 'POST',
-    body: withPrecedence({ name, ...(subTypes?.length ? { subTypes } : {}) }, precedence),
+    body: withPrecedence({ name, price: price ?? null, ...(subTypes?.length ? { subTypes } : {}) }, precedence),
   });
 
 /**
- * subTypes (optional): the type's whole sub type list after editing, in order -
- * [{ id?, name }] (no id = new; an existing one left out is deleted). Omit it
- * to leave the sub types as they are.
+ * The whole record: price null = no price. subTypes (optional): the type's
+ * whole sub type list after editing, in order - [{ id?, name, price }] (no
+ * id = new; an existing one left out is deleted). Omit it to leave the sub
+ * types as they are.
  */
-export const updateType = (typeId, { name, precedence, subTypes }) =>
+export const updateType = (typeId, { name, price, precedence, subTypes }) =>
   apiRequest(`${BASE}/update-type/${id(typeId)}`, {
     method: 'PUT',
-    body: withPrecedence({ name, ...(subTypes ? { subTypes } : {}) }, precedence),
+    body: withPrecedence({ name, price: price ?? null, ...(subTypes ? { subTypes } : {}) }, precedence),
   });
 
 /** @param {'up'|'down'} direction */
@@ -60,12 +64,13 @@ export const deleteType = (typeId) => apiRequest(`${BASE}/delete-type/${id(typeI
  */
 export const getSubTypes = (params, signal) => apiRequest(`${BASE}/get-sub-types?${toQuery(params)}`, { signal });
 
-export const createSubType = ({ typeId, name, precedence }) =>
-  apiRequest(`${BASE}/create-sub-type`, { method: 'POST', body: withPrecedence({ typeId, name }, precedence) });
+/** price is required for a sub type. */
+export const createSubType = ({ typeId, name, price, precedence }) =>
+  apiRequest(`${BASE}/create-sub-type`, { method: 'POST', body: withPrecedence({ typeId, name, price }, precedence) });
 
 /** typeId set = move it to that type (placed last there; precedence ignored). */
-export const updateSubType = (subTypeId, { typeId, name, precedence }) => {
-  const body = typeId ? { typeId, name } : withPrecedence({ name }, precedence);
+export const updateSubType = (subTypeId, { typeId, name, price, precedence }) => {
+  const body = typeId ? { typeId, name, price } : withPrecedence({ name, price }, precedence);
   return apiRequest(`${BASE}/update-sub-type/${id(subTypeId)}`, { method: 'PUT', body });
 };
 

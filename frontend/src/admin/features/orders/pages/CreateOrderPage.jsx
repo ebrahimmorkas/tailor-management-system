@@ -11,9 +11,10 @@ import {
   setHasData,
   setHasMeasurements,
   sanitizeQuantity,
-  sanitizePrice,
+  sanitizeAmount,
   sanitizeDescription,
   sectionTotals,
+  includedDesigns,
   sectionHasErrors,
   sectionHasTags,
   DESIGN_KINDS,
@@ -52,15 +53,16 @@ const Panel = ({ title, description, children }) => (
  * Create Order (part 1 - nothing is saved yet):
  *   1. the customer - picked from Customers, or added here (saved at once);
  *   2. the clothes - several Types of Clothes at once; one accordion item per
- *      cloth, in the order they were picked (several can be open; a newly
- *      added cloth opens);
+ *      cloth, in the order they were picked (several can be open; everything
+ *      starts closed and is opened by hand);
  *   3. per cloth - its sub types (the first pre-selected) and a block per
  *      selected sub type (or one block when the cloth has no sub types);
- *   4. per block - one or more measurement sets ("2 kurtas this size, 1
- *      that size"), each with quantity (required), price for one piece
- *      (optional), every Measurement Master field and a description; a set
- *      can copy another set's measurements. Sub type quantity / amount and
- *      the cloth's total quantity / subtotal are worked out, never typed.
+ *   4. per block - one amount (worked out from the master prices: pieces x
+ *      price for one piece + tagged pieces x design price; can be typed
+ *      over) and one or more measurement sets ("2 kurtas this size, 1 that
+ *      size"), each with quantity (required), every Measurement Master field
+ *      and a description; a set can copy another set's measurements. The
+ *      cloth's total quantity / subtotal are worked out, never typed.
  *   5. per cloth - "Include Embroidery / Makkhi" (when that master is
  *      assigned, whatever its flags); then each set can tag designs with how
  *      many of its pieces use each (a piece has at most one of each kind).
@@ -138,11 +140,12 @@ const CreateOrderPage = () => {
 
   // --- Clothes ------------------------------------------------------------
   const applyTypes = useCallback((nextIds) => {
-    const previousIds = latest.current.selectedTypeIds;
-    const added = nextIds.filter((id) => !previousIds.includes(id));
     setSelectedTypeIds(nextIds);
-    // Newly added clothes open; removed ones leave the open list.
-    setOpenTypeIds((prev) => [...prev.filter((id) => nextIds.includes(id)), ...added]);
+    // Newly added clothes start closed; removed ones leave the open list.
+    setOpenTypeIds((prev) => {
+      const kept = prev.filter((id) => nextIds.includes(id));
+      return kept.length === prev.length ? prev : kept;
+    });
     setSections((prev) => {
       const next = {};
       nextIds.forEach((id) => {
@@ -221,11 +224,18 @@ const CreateOrderPage = () => {
     if (!limits) return;
     let value;
     if (field === 'quantity') value = sanitizeQuantity(rawValue, limits);
-    else if (field === 'price') value = sanitizePrice(rawValue, limits);
     else if (field === 'description') value = sanitizeDescription(rawValue, limits);
     else return;
     updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: value }));
   }, [limits, updateSet]);
+
+  // A block's amount: text typed over the calculated one, or null to go back
+  // to the calculated one.
+  const changeBlockAmount = useCallback((typeId, blockKey, rawValue) => {
+    if (!limits) return;
+    const amount = rawValue === null ? null : sanitizeAmount(rawValue, limits);
+    updateBlock(typeId, blockKey, (block) => (block.amount === amount ? block : { ...block, amount }));
+  }, [limits, updateBlock]);
 
   // --- Embroidery / Makkhi ------------------------------------------------
   const applyInclude = useCallback((typeId, designKind, checked) => {
@@ -269,7 +279,7 @@ const CreateOrderPage = () => {
     else applyRemoveSet(typeId, blockKey, setId);
   }, [applyRemoveSet]);
 
-  // Copies the measurements only (not quantity, price or description).
+  // Copies the measurements only (not quantity, tags or description).
   const applyCopySet = useCallback((typeId, blockKey, targetSetId, sourceSetId) => {
     updateBlock(typeId, blockKey, (block) => {
       const source = block.sets.find((set) => set.id === sourceSetId);
@@ -306,10 +316,16 @@ const CreateOrderPage = () => {
     const summaries = {};
     if (!limits) return summaries;
     Object.entries(sections).forEach(([typeId, section]) => {
-      summaries[typeId] = { ...sectionTotals(section), hasErrors: sectionHasErrors(section, limits, designsAvailable) };
+      const clothType = typeById.get(typeId);
+      if (!clothType) return;
+      const include = includedDesigns(section, designsAvailable);
+      summaries[typeId] = {
+        ...sectionTotals(section, clothType, include, designCatalog),
+        hasErrors: sectionHasErrors(section, limits, designsAvailable),
+      };
     });
     return summaries;
-  }, [sections, limits, designsAvailable]);
+  }, [sections, limits, designsAvailable, designCatalog, typeById]);
 
   const confirmRemoval = () => {
     const pending = pendingRemoval;
@@ -327,7 +343,7 @@ const CreateOrderPage = () => {
     if (pendingRemoval.kind === 'copy') {
       return {
         title: 'Replace measurements?',
-        message: `The measurements typed in ${pendingRemoval.targetName} will be replaced with those of ${pendingRemoval.sourceName}. Quantity, price and description stay as they are.`,
+        message: `The measurements typed in ${pendingRemoval.targetName} will be replaced with those of ${pendingRemoval.sourceName}. Quantity, tags and description stay as they are.`,
         confirmLabel: 'Replace',
         variant: 'warning',
       };
@@ -454,6 +470,7 @@ const CreateOrderPage = () => {
           onRemoveSubType={removeSubType}
           onSetValue={changeSetValue}
           onSetField={changeSetField}
+          onBlockAmount={changeBlockAmount}
           onAddSet={addSet}
           onRemoveSet={requestRemoveSet}
           onCopySet={requestCopySet}

@@ -3,12 +3,14 @@ import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
 
-// What one measurement set of an order may hold. A sub type (or a cloth
-// without sub types) has 1..measurementSetsMax sets, each with its own
-// quantity, price for one piece, measurements and description. The Create
-// Order screen gets these from get-order-form-data (one source of truth); the
-// order's own body schema will use them once orders are saved. Sub type and
-// cloth quantities / amounts are sums of the sets, never typed.
+// What one order item may hold. A sub type (or a cloth without sub types) has
+// 1..measurementSetsMax measurement sets, each with its own quantity,
+// measurements, description and Embroidery / Makkhi tags, and ONE amount for
+// the whole sub type. The amount is worked out from the masters' prices
+// (pieces x sub type price + tagged pieces x design price) and can be typed
+// over. The Create Order screen gets these from get-order-form-data (one
+// source of truth); the order's own body schema will use them once orders are
+// saved. A cloth's quantity / subtotal are sums of its sub types.
 export const ORDER_LIMITS = Object.freeze({
     // Different measurements within one sub type (e.g. 2 kurtas one size, 1 another).
     measurementSetsMax: 20,
@@ -24,10 +26,11 @@ export const ORDER_LIMITS = Object.freeze({
     // Required, whole number.
     quantityMin: 1,
     quantityMax: 9999,
-    // Optional price for ONE piece (amount = quantity x price); up to 2 decimals.
-    priceMin: 0,
-    priceMax: 9999999.99,
-    priceDecimals: 2
+    // A sub type's amount (calculated, or typed over): up to 2 decimals. Far
+    // above one master price - it covers many pieces plus their designs.
+    amountMin: 0,
+    amountMax: 9999999999.99,
+    amountDecimals: 2
 });
 
 export const ORDER_CUSTOMER_PICKER_LIMIT_DEFAULT = 10;

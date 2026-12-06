@@ -6,11 +6,13 @@ const BASE = '/orders';
  * Everything the Create Order screen needs.
  * @param {AbortSignal} [signal]
  * @returns {Promise<{
- *   clothTypes: Array<{ _id, name, subTypes: Array<{ _id, name }> }>,
+ *   clothTypes: Array<{ _id, name, price: number|null, subTypes: Array<{ _id, name, price: number|null }> }>,
  *   measurements: Array<{ _id, name, code }>,
- *   features: { clothTypes: boolean, subTypes: boolean, measurements: boolean, customers: { search: boolean, create: boolean } },
+ *   embroideries / makkhis: Array<{ _id, name, code, description, price: number|null, images: Array<{ _id, url }> }>,
+ *   features: { clothTypes, subTypes, measurements, embroidery, makkhi: boolean, customers: { search: boolean, create: boolean } },
  *   customerConfig: Object|null,
- *   limits: { measurementValueMaxLength, quantityMin, quantityMax, priceMin, priceMax, priceDecimals }
+ *   limits: { measurementValueMaxLength, measurementSetsMax, descriptionMaxLength, designTagsMax,
+ *     quantityMin, quantityMax, amountMin, amountMax, amountDecimals }
  * }>}
  */
 export const getOrderFormData = (signal) => apiRequest(`${BASE}/get-order-form-data`, { signal });

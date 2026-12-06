@@ -55,6 +55,8 @@ const formatType = (type) => {
         const formatted = {
             _id: common.encodeId(type._id),
             name: type.name,
+            // null = no price set (its sub types carry the prices).
+            price: type.price ?? null,
             precedence: type.precedence,
             status: type.status,
             createdAt: type.createdAt,
@@ -144,7 +146,9 @@ const updateType = async (req, res) => {
                 if (entry.id && !subTypeId) {
                     return common.sendError(res, 400, `Sub type "${entry.name}" has an invalid id.`);
                 }
-                subTypes.push(subTypeId ? { id: subTypeId, name: entry.name } : { name: entry.name });
+                subTypes.push(subTypeId
+                    ? { id: subTypeId, name: entry.name, price: entry.price }
+                    : { name: entry.name, price: entry.price });
             }
             body = { ...req.body, subTypes };
             subAccess = await buildSubTypeAccess(req);

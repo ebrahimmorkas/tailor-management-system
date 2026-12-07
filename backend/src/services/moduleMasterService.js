@@ -78,6 +78,9 @@ const MODULE_FEATURE_FLAG = {
     ROLE_MASTER: 'isRoleMasterFeatureOn',
     EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
     MAKKHI_MASTER: 'isMakkhiMasterFeatureOn',
+    FABRIC_MASTER: 'isFabricMasterFeatureOn',
+    // Fabric Stock has no flag of its own: it lives and dies with Fabric Master.
+    FABRIC_STOCK: 'isFabricMasterFeatureOn',
     FLOW_MASTER: 'isFlowMasterFeatureOn',
     DESIGNATION_MASTER: 'isDesignationMasterFeatureOn',
     ORDERS: 'isOrderFeatureOn'
@@ -89,6 +92,18 @@ const MODULE_FEATURE_FLAG = {
 // Master is on (without roles, users make no sense).
 const MODULE_WRITE_FLAG = {
     USERS: 'isRoleMasterFeatureOn'
+};
+
+// Modules that are HIDDEN (not read-only) while the vendor's own
+// CompanyMaster flag is off. Fabric Stock: with Fabric Master off for the
+// vendor, stock is not tracked at all (shown as unlimited), so there is
+// nothing to open.
+const MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF = new Set(['FABRIC_STOCK']);
+
+// Modules that only make sense while other modules are open too: Fabric
+// Stock needs Fabric Master (assigned, and switched on platform-wide).
+const MODULE_REQUIRES_MODULES = {
+    FABRIC_STOCK: ['FABRIC_MASTER']
 };
 
 const getModuleFeatureFlags = (moduleCode) => {
@@ -122,7 +137,9 @@ const isModuleVisible = (moduleCode, websiteMasterData) => {
 };
 
 // The modules this vendor can open right now: actively assigned AND (for
-// non-system modules) switched on platform-wide, in precedence order.
+// non-system modules) switched on platform-wide, in precedence order. A
+// module in MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF also needs the vendor's own
+// flag on, and one in MODULE_REQUIRES_MODULES needs those modules open too.
 // Raw module documents (internal use - ids are not encoded).
 const fetchVisibleModulesForVendor = async (companyMasterData, websiteMasterData) => {
     try {
@@ -135,10 +152,15 @@ const fetchVisibleModulesForVendor = async (companyMasterData, websiteMasterData
         const assignedModules = companyMasterData?.assignedModules || [];
         const now = new Date();
 
-        const modules = assignedModules
+        const open = assignedModules
             .filter((assignment) => isAssignmentActive(assignment, now))
             .map((assignment) => modulesById.get(assignment.moduleId.toString()))
             .filter((module) => module && isModuleVisible(module.code, websiteMasterData))
+            .filter((module) => !MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF.has(module.code)
+                || isModuleFeatureEnabled(module.code, websiteMasterData, companyMasterData));
+        const openCodes = new Set(open.map((module) => module.code));
+        const modules = open
+            .filter((module) => (MODULE_REQUIRES_MODULES[module.code] || []).every((code) => openCodes.has(code)))
             .sort((a, b) => a.precedence - b.precedence);
 
         return common.returnResult(true, 200, 'Visible modules fetched successfully', { modules });
@@ -228,6 +250,8 @@ export default {
     isAssignmentActive,
     MODULE_FEATURE_FLAG,
     MODULE_WRITE_FLAG,
+    MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF,
+    MODULE_REQUIRES_MODULES,
     getModuleFeatureFlags,
     isModuleFeatureEnabled,
     isModuleVisible,

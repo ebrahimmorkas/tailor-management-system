@@ -43,7 +43,7 @@ const getImageRules = (config, companyMasterData, websiteMasterData) => {
     try {
         return {
             maxImages: getMaxCount(companyMasterData, config.maxCountField, config.defaultMaxCount, RECORD_IMAGES_HARD_MAX),
-            maxSizeMB: getMaxSizeMB(companyMasterData, config.maxSizeField),
+            maxSizeMB: getMaxSizeMB(companyMasterData, config.maxSizeField, STORAGE_AREAS.IMAGE),
             allowedFormats: getAllowedFormats(STORAGE_AREAS.IMAGE, websiteMasterData)
         };
     } catch (err) {

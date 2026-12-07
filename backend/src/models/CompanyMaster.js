@@ -12,6 +12,7 @@ import {
 } from './User.js';
 import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from './EmbroideryMaster.js';
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
+import { DEFAULT_FABRICS_ALLOWED, DEFAULT_FABRIC_IMAGE_SIZE_MB, DEFAULT_FABRIC_IMAGES_ALLOWED } from './FabricMaster.js';
 import { DEFAULT_FLOWS_ALLOWED, DEFAULT_STEPS_ALLOWED_IN_FLOW, FLOW_STEPS_HARD_MAX } from './FlowMaster.js';
 import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
 import {
@@ -333,6 +334,51 @@ const companyMasterSchema = new mongoose.Schema({
         min: 0
     },
     // End of Makkhi Master
+
+    // Fabric Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its fabrics - no create / update / move / status / delete,
+    // and its fabric roll sizes (Company Settings) can't be changed.
+    isFabricMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Largest fabric image this vendor may upload, in MB. null = no limit of
+    // its own (still never above the platform's safety ceiling,
+    // UNLIMITED_SIZE_CEILING_MB in constants/storageConstants.js); 0 = no
+    // image uploads.
+    sizeOfImagesAllowedInFabricMaster: {
+        type: Number,
+        default: DEFAULT_FABRIC_IMAGE_SIZE_MB,
+        min: 0
+    },
+    // Most images one fabric may have. null = no limit of its own (still
+    // never above RECORD_IMAGES_HARD_MAX); 0 = no images.
+    numberOfImagesAllowedInFabricMaster: {
+        type: Number,
+        default: DEFAULT_FABRIC_IMAGES_ALLOWED,
+        min: 0,
+        max: RECORD_IMAGES_HARD_MAX,
+        validate: {
+            validator: (value) => value === null || Number.isInteger(value),
+            message: 'numberOfImagesAllowedInFabricMaster must be a whole number.'
+        }
+    },
+    // Most fabrics (active + inactive) this vendor may have. null = no limit.
+    numberOfFabricsAllowed: {
+        type: Number,
+        default: DEFAULT_FABRICS_ALLOWED,
+        min: 0
+    },
+    // Fabric Stock (same flag as Fabric Master): a fabric whose stock falls
+    // below this many meters (all its rolls together) is shown as "Low
+    // stock". null / 0 = no warning.
+    fabricLowStockThresholdMeters: {
+        type: Number,
+        default: null,
+        min: 0
+    },
+    // End of Fabric Master
 
     // Flow Master
     // Off here (but on in WebsiteMaster and the module assigned) = this vendor

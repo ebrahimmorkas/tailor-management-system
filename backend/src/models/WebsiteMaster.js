@@ -119,6 +119,14 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Fabric Master
+    // Off here = the Fabric Master module is unavailable to every vendor: no
+    // read, no write.
+    isFabricMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     // Flow Master
     // Off here = the Flow Master module is unavailable to every vendor: no
     // read, no write.

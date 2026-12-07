@@ -8,6 +8,9 @@ export const PERMISSIONS = [
   { key: 'delete', label: 'Delete' },
   { key: 'changeStatus', label: 'Change status' },
   { key: 'reorder', label: 'Reorder' },
+  { key: 'increaseStock', label: 'Increase stock' },
+  { key: 'decreaseStock', label: 'Decrease stock' },
+  { key: 'adjustStock', label: 'Adjust stock' },
 ];
 
 export const PERMISSION_KEYS = PERMISSIONS.map((p) => p.key);

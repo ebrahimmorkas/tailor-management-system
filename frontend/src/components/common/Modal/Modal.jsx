@@ -59,6 +59,9 @@ const openModals = [];
  * @param {string} props.ariaLabelledBy - Id of an external element labelling the dialog
  * @param {string} props.ariaDescribedBy - Id of an external element describing the dialog
  * @param {string} props.id - Id applied to the dialog element (used to derive the title id)
+ * @param {string} props.placement - 'center' (default) or 'right': a full-height side panel
+ *   (drawer) sliding in from the right - full width on phones, `size` wide from sm up -
+ *   e.g. a record's history next to the list it belongs to.
  */
 const Modal = ({
   isOpen = false,
@@ -84,6 +87,7 @@ const Modal = ({
   ariaLabelledBy = '',
   ariaDescribedBy = '',
   id = '',
+  placement = 'center',
 }) => {
   const modalRef = useRef(null);
   const previousActiveElement = useRef(null);
@@ -183,17 +187,23 @@ const Modal = ({
 
   if (!isOpen) return null;
 
-  const overlayClasses = `
+  const isDrawer = placement === 'right';
+
+  const overlayClasses = (isDrawer
+    ? `fixed inset-0 z-50 flex justify-end bg-black/40 ${overlayClassName}`
+    : `
     fixed inset-0 z-50 flex ${centered ? 'items-center' : 'items-start pt-16'} justify-center
     bg-black/50 p-4 overflow-y-auto
     ${overlayClassName}
-  `.trim().replace(/\s+/g, ' ');
+  `).trim().replace(/\s+/g, ' ');
 
-  const panelClasses = `
+  const panelClasses = (isDrawer
+    ? `relative flex h-full w-full ${sizeClasses[size]} flex-col bg-white shadow-2xl animate-[drawer-in_200ms_ease-out] ${className}`
+    : `
     relative w-full ${sizeClasses[size]} bg-white rounded-xl shadow-xl
     flex flex-col max-h-[90vh]
     ${className}
-  `.trim().replace(/\s+/g, ' ');
+  `).trim().replace(/\s+/g, ' ');
 
   const titleId = title && !hideHeader ? `${id || 'modal'}-title` : undefined;
 
@@ -230,7 +240,7 @@ const Modal = ({
           </div>
         )}
 
-        <div className={`px-6 py-4 overflow-y-auto ${bodyClassName}`}>
+        <div className={`px-4 py-4 sm:px-6 overflow-y-auto ${isDrawer ? 'flex-1' : ''} ${bodyClassName}`}>
           {children}
         </div>
 

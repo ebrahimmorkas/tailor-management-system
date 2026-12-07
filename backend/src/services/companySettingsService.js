@@ -178,7 +178,101 @@ const updateModuleDisplayNames = async (vendorId, companyMasterData, websiteMast
     }
 };
 
+// ---------------------------------------------------------------------------
+// Fabric roll sizes (CompanySettings.fabricRollSizes): the meters per roll
+// Fabric Master stock rows pick from. Seen while the FABRIC_MASTER module is
+// assigned and on platform-wide; changed only while it is fully on for the
+// vendor (WebsiteMaster AND CompanyMaster flag) - the same rule as writing a
+// fabric.
+// ---------------------------------------------------------------------------
+
+const FABRIC_MODULE = 'FABRIC_MASTER';
+
+// The saved sizes, smallest first ([] when none / the document predates the field).
+const resolveFabricRollSizes = (companySettingsData) => {
+    try {
+        const sizes = companySettingsData?.fabricRollSizes;
+        return Array.isArray(sizes) ? [...sizes].sort((a, b) => a - b) : [];
+    } catch (err) {
+        throw err;
+    }
+};
+
+// { available, canEdit } of the roll sizes for this vendor right now.
+const fabricRollSizeAccess = async (companyMasterData, websiteMasterData) => {
+    try {
+        const visible = await moduleMasterService.fetchVisibleModulesForVendor(companyMasterData, websiteMasterData);
+        if (!visible.isSuccess) return { error: visible };
+        const available = visible.meta.modules.some((module) => module.code === FABRIC_MODULE);
+        const canEdit = available && moduleMasterService.isModuleFeatureEnabled(FABRIC_MODULE, websiteMasterData, companyMasterData);
+        return { available, canEdit };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * @returns returnResult - meta { available, canEdit, rollSizes }. available
+ *   false = Fabric Master is not on for this vendor: hide the section.
+ */
+const fetchFabricRollSizes = async (companyMasterData, websiteMasterData, companySettingsData) => {
+    try {
+        const access = await fabricRollSizeAccess(companyMasterData, websiteMasterData);
+        if (access.error) return access.error;
+        return common.returnResult(true, 200, 'Fabric roll sizes fetched successfully', {
+            available: access.available,
+            canEdit: access.canEdit,
+            rollSizes: access.available ? resolveFabricRollSizes(companySettingsData) : []
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Replaces the whole list (validated by Joi: sizes >= 1, at most 2 decimals,
+ * no duplicates), stored smallest first. Fabrics that already have stock of a
+ * removed size keep it.
+ * @returns returnResult - meta as fetchFabricRollSizes
+ */
+const updateFabricRollSizes = async (vendorId, companyMasterData, websiteMasterData, rollSizes, userId) => {
+    try {
+        const access = await fabricRollSizeAccess(companyMasterData, websiteMasterData);
+        if (access.error) return access.error;
+        if (!access.available) return common.returnResult(false, 403, 'Fabric roll sizes are not available for your account.');
+        if (!access.canEdit) return common.returnResult(false, 403, 'Fabric Master is read-only for your account, so its roll sizes cannot be changed.');
+
+        const sorted = [...rollSizes].sort((a, b) => a - b);
+        const saved = await CompanySettings.findOneAndUpdate(
+            { vendorId, status: { $ne: 'D' } },
+            {
+                $set: { fabricRollSizes: sorted, updatedBy: userId || null },
+                $setOnInsert: { status: 'A', createdBy: userId || null }
+            },
+            {
+                upsert: true,
+                returnDocument: 'after',
+                runValidators: true,
+                lean: true,
+                projection: { fabricRollSizes: 1 }
+            }
+        );
+        await redisService.del(redisKeys.companySettings(vendorId));
+
+        return common.returnResult(true, 200, 'Fabric roll sizes saved successfully', {
+            available: true,
+            canEdit: true,
+            rollSizes: resolveFabricRollSizes(saved)
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
 export default {
+    resolveFabricRollSizes,
+    fetchFabricRollSizes,
+    updateFabricRollSizes,
     fetchCompanySettingsByVendorId,
     fetchBillNumberSettings,
     updateBillNumberSettings,

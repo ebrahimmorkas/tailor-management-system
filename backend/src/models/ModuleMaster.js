@@ -3,7 +3,9 @@ import { auditFields } from './common/auditFields.js';
 
 // Every operation a role (models/Role.js) can allow inside a module, in
 // display order. 'view' is implied by any other one.
-export const MODULE_PERMISSIONS = ['view', 'create', 'edit', 'delete', 'changeStatus', 'reorder'];
+// The last three belong to Fabric Stock only (a module lists the ones it
+// offers in availablePermissions).
+export const MODULE_PERMISSIONS = ['view', 'create', 'edit', 'delete', 'changeStatus', 'reorder', 'increaseStock', 'decreaseStock', 'adjustStock'];
 
 // The catalogue of modules (admin panel sections) the platform offers. A
 // vendor can use a module only while it is assigned to them in

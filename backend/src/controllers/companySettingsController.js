@@ -52,7 +52,35 @@ const updateModuleDisplayNames = async (req, res) => {
     }
 };
 
+const getFabricRollSizes = async (req, res) => {
+    try {
+        const result = await companySettingsService.fetchFabricRollSizes(req.companyMasterData, req.websiteMasterData, req.companySettingsData);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: getFabricRollSizes - Exception while fetching fabric roll sizes', { error });
+    }
+};
+
+const updateFabricRollSizes = async (req, res) => {
+    try {
+        const result = await companySettingsService.updateFabricRollSizes(
+            req.vendorId, req.companyMasterData, req.websiteMasterData, req.body.rollSizes, req.user._id
+        );
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: updateFabricRollSizes - Exception while saving fabric roll sizes', { error });
+    }
+};
+
 export default {
+    getFabricRollSizes,
+    updateFabricRollSizes,
     getBillNumberSettings,
     updateBillNumberSettings,
     getModuleDisplayNames,

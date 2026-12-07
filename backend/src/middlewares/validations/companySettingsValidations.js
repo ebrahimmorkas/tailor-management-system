@@ -9,6 +9,8 @@ import {
     BILL_NUMBER_LENGTH_UPPER_BOUND,
     BILL_PREFIX_MAX_LENGTH
 } from '../../models/CompanySettings.js';
+import { ROLL_SIZES_HARD_MAX } from '../../models/common/rollSize.js';
+import { rollSizeNumber } from './common/rollSizeValidations.js';
 
 const lengthField = (label) => Joi.number()
     .integer()
@@ -116,3 +118,22 @@ export const moduleDisplayNamesSchema = Joi.object(
         'object.missing': 'Send at least one display name.',
         'object.base': 'Display names must be an object.'
     });
+
+// PUT /update-fabric-roll-sizes - { rollSizes: [30, 45, 55.5] }: the WHOLE
+// list every time (a size left out is removed; [] = none). Duplicates are
+// refused (30 and 30.00 are the same size); stored smallest first.
+export const fabricRollSizesSchema = Joi.object({
+    rollSizes: Joi.array()
+        .items(rollSizeNumber('Roll size'))
+        .max(ROLL_SIZES_HARD_MAX)
+        .unique()
+        .required()
+        .label('Roll sizes')
+        .messages({
+            'array.base': '{{#label}} must be a list of numbers.',
+            'array.max': `{{#label}} can have at most ${ROLL_SIZES_HARD_MAX} entries.`,
+            'array.unique': 'Each roll size can be listed only once ({{#value}} m is repeated).',
+            'array.sparse': '{{#label}} cannot have empty entries.',
+            'any.required': '{{#label}} is required.'
+        })
+}).messages({ 'object.base': 'Roll sizes must be sent as an object.' });

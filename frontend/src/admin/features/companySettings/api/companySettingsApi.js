@@ -25,3 +25,19 @@ export const getModuleDisplayNames = (signal) => apiRequest(`${BASE}/get-module-
  */
 export const updateModuleDisplayNames = (names) =>
   apiRequest(`${BASE}/update-module-display-names`, { method: 'PUT', body: names });
+
+/**
+ * The fabric roll sizes (meters per roll) Fabric Master stock picks from.
+ * available false = Fabric Master is not on for this vendor: hide the section.
+ * canEdit false = Fabric Master is read-only for the vendor.
+ * @returns {Promise<{ available: boolean, canEdit: boolean, rollSizes: number[] }>}
+ */
+export const getFabricRollSizes = (signal) => apiRequest(`${BASE}/get-fabric-roll-sizes`, { signal });
+
+/**
+ * The WHOLE list every time (a size left out is removed; [] = none).
+ * @param {number[]} rollSizes
+ * @returns {Promise<{ available, canEdit, rollSizes }>}
+ */
+export const updateFabricRollSizes = (rollSizes) =>
+  apiRequest(`${BASE}/update-fabric-roll-sizes`, { method: 'PUT', body: { rollSizes } });

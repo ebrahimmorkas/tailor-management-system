@@ -18,6 +18,8 @@ import TypesOfClothesPage from './features/typesOfClothes/pages/TypesOfClothesPa
 import RoleMasterPage from './features/roleMaster/pages/RoleMasterPage';
 import UsersPage from './features/users/pages/UsersPage';
 import EmbroideryMasterPage from './features/embroideryMaster/pages/EmbroideryMasterPage';
+import FabricMasterPage from './features/fabricMaster/pages/FabricMasterPage';
+import FabricStockPage from './features/fabricStock/pages/FabricStockPage';
 import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
 import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
 import DesignationMasterPage from './features/designationMaster/pages/DesignationMasterPage';
@@ -70,6 +72,10 @@ const renderPage = (page) => {
       return <EmbroideryMasterPage />;
     case 'makkhiMaster':
       return <MakkhiMasterPage />;
+    case 'fabricMaster':
+      return <FabricMasterPage />;
+    case 'fabricStock':
+      return <FabricStockPage />;
     case 'flowMaster':
       return <FlowMasterPage />;
     case 'roleMaster':

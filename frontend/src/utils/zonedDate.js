@@ -35,3 +35,13 @@ export const formatZonedDate = (value, timezone = DEFAULT_TIMEZONE) => {
   if (Number.isNaN(d.getTime())) return '—';
   return d.toLocaleDateString('en-IN', { timeZone: zoneOrDefault(timezone), day: 'numeric', month: 'short', year: 'numeric' });
 };
+
+/** "1 Oct 2026, 3:45 pm" for a stored instant, read in `timezone`. */
+export const formatZonedDateTime = (value, timezone = DEFAULT_TIMEZONE) => {
+  if (!value) return '—';
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    timeZone: zoneOrDefault(timezone), day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+  });
+};

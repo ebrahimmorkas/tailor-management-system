@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+/* Side panel (Modal placement="right") slides in from the right. */
+@keyframes drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}

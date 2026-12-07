@@ -56,6 +56,9 @@ import { getActionIcon } from './actionIcons';
  * @param {string} props.tableClassName - Extra classes for the <table> element
  * @param {Function} props.onRowClick - (row) => void
  * @param {string} props.caption - Optional table caption (visually hidden, for accessibility) or title
+ * @param {Function} props.renderMobileCard - (row) => ReactNode. When given, below the md breakpoint
+ *   every row is shown as a card (this content + the row's actions underneath) instead of the
+ *   table, so wide lists stay readable on phones without sideways scrolling.
  */
 const Table = ({
   columns = [],
@@ -82,6 +85,7 @@ const Table = ({
   tableClassName = '',
   onRowClick,
   caption = '',
+  renderMobileCard = null,
 }) => {
   const [internalSelected, setInternalSelected] = useState([]);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
@@ -267,7 +271,34 @@ const Table = ({
 
   return (
     <div className={`w-full overflow-x-auto rounded-lg border border-gray-200 ${className}`}>
-      <table className={`min-w-full divide-y divide-gray-200 ${tableClassName}`}>
+      {renderMobileCard && (
+        <ul className="divide-y divide-gray-100 bg-white md:hidden" aria-label={caption || undefined}>
+          {loading ? (
+            <li className={`${cellPadding} text-center text-gray-500`}>{loadingComponent || 'Loading...'}</li>
+          ) : pagedData.length === 0 ? (
+            <li className={`${cellPadding} text-center text-gray-500`}>{emptyComponent || emptyMessage}</li>
+          ) : (
+            pagedData.map((row, rowIndex) => {
+              const visibleActions = actions.filter((action) => !action.show || action.show(row));
+              return (
+                <li
+                  key={resolveRowKey(row, rowIndex)}
+                  onClick={() => onRowClick && onRowClick(row)}
+                  className={`px-4 py-3 ${onRowClick ? 'cursor-pointer' : ''}`}
+                >
+                  {renderMobileCard(row)}
+                  {visibleActions.length > 0 && (
+                    <div className="mt-3 flex flex-wrap items-center justify-end gap-1 border-t border-gray-100 pt-2">
+                      {visibleActions.map((action, i) => renderAction(action, row, i))}
+                    </div>
+                  )}
+                </li>
+              );
+            })
+          )}
+        </ul>
+      )}
+      <table className={`min-w-full divide-y divide-gray-200 ${renderMobileCard ? 'hidden md:table' : ''} ${tableClassName}`}>
         {caption && <caption className="sr-only">{caption}</caption>}
 
         <thead className="bg-gray-50">

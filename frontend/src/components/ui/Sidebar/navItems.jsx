@@ -9,6 +9,8 @@ import {
   StaffUsersIcon,
   EmbroideryIcon,
   MakkhiIcon,
+  FabricIcon,
+  StockIcon,
   FlowIcon,
   DesignationIcon,
 } from './icons';
@@ -27,6 +29,8 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'typesOfClothes', path: 'types-of-clothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES' },
   { key: 'embroideryMaster', path: 'embroidery-master', label: 'Embroidery Master', icon: EmbroideryIcon, moduleCode: 'EMBROIDERY_MASTER' },
   { key: 'makkhiMaster', path: 'makkhi-master', label: 'Makkhi Master', icon: MakkhiIcon, moduleCode: 'MAKKHI_MASTER' },
+  { key: 'fabricMaster', path: 'fabric-master', label: 'Fabric Master', icon: FabricIcon, moduleCode: 'FABRIC_MASTER' },
+  { key: 'fabricStock', path: 'fabric-stock', label: 'Fabric Stock', icon: StockIcon, moduleCode: 'FABRIC_STOCK' },
   { key: 'flowMaster', path: 'flow-master', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
   { key: 'orders', path: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
   { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },

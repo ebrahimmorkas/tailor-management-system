@@ -51,6 +51,9 @@ const WEBSITE_MASTER = {
     // Makkhi Master
     isMakkhiMasterFeatureOn: true,
 
+    // Fabric Master
+    isFabricMasterFeatureOn: true,
+
     // Flow Master
     isFlowMasterFeatureOn: true,
 

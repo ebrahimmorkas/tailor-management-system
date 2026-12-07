@@ -25,7 +25,7 @@ import common from '../utils/common.js';
 
 const ENTRY_PROJECTION = {
     fabricId: 1, fabricName: 1, fabricCode: 1, type: 1, reason: 1, note: 1, entryDate: 1,
-    lines: 1, metersChange: 1, before: 1, after: 1, createdBy: 1, createdAt: 1
+    lines: 1, metersChange: 1, before: 1, after: 1, orderNumber: 1, createdBy: 1, createdAt: 1
 };
 const ROLL_PROJECTION = { rollNumber: 1, rollSize: 1, remainingMeters: 1, createdAt: 1, updatedAt: 1 };
 const FABRIC_PROJECTION = {
@@ -441,10 +441,71 @@ const increaseStock = async (vendorId, fabricId, { rollSize, rolls, reason, note
     }
 };
 
+// Sets each roll's remaining meters from -> to, only where it still has
+// `from` (so a roll changed meanwhile is never overwritten).
+const setRollMeters = (vendorId, fabricId, userId, pairs) => FabricRoll.bulkWrite(pairs.map(({ id, from, to }) => ({
+    updateOne: {
+        filter: { _id: id, vendorId, fabricId, remainingMeters: from },
+        update: { $set: { remainingMeters: to, updatedBy: userId || null } }
+    }
+})), { ordered: true });
+
+/**
+ * Writes roll changes + their history entry + the fabric's new summary. The
+ * caller holds the fabric's lock and has checked every change.
+ * @param {Array<{ roll, metersAfter }>} changes - only rolls that change
+ * @returns returnResult - meta { entry, summary, undo } - undo() puts the
+ *   rolls back, removes the entry and the summary goes back too (for a
+ *   change whose order was then not saved)
+ */
+const applyRollChanges = async (vendorId, fabric, userId, entryFields, changes) => {
+    try {
+        const fabricId = fabric._id;
+        const forward = changes.map(({ roll, metersAfter }) => ({ id: roll._id, from: roll.remainingMeters, to: metersAfter }));
+        const backward = forward.map(({ id, from, to }) => ({ id, from: to, to: from }));
+
+        const written = await setRollMeters(vendorId, fabricId, userId, forward);
+        if (written.modifiedCount !== changes.length) {
+            // Changed outside the lock meanwhile (should never happen): put back what was written.
+            await setRollMeters(vendorId, fabricId, userId, backward);
+            return common.returnResult(false, 409, 'These rolls were changed meanwhile. Please reload and try again.');
+        }
+
+        const before = totalsOf(fabric);
+        const summary = await computeSummary(vendorId, fabricId);
+        const { orderId = null, orderNumber = null, ...fields } = entryFields;
+        const saved = await recordEntry({
+            ...entryBase(vendorId, fabric, userId, fields),
+            orderId,
+            orderNumber,
+            lines: changes.map(({ roll, metersAfter }) => ({
+                rollId: roll._id, rollNumber: roll.rollNumber, rollSize: roll.rollSize, metersBefore: roll.remainingMeters, metersAfter
+            })),
+            metersChange: round2(changes.reduce((sum, { roll, metersAfter }) => sum + metersAfter - roll.remainingMeters, 0)),
+            before,
+            after: totalsOf(summary)
+        }, () => setRollMeters(vendorId, fabricId, userId, backward));
+        await saveSummary(vendorId, fabricId, summary, userId);
+
+        const undo = async () => {
+            try {
+                await setRollMeters(vendorId, fabricId, userId, backward);
+                await FabricStockEntry.deleteOne({ _id: saved._id, vendorId });
+                await saveSummary(vendorId, fabricId, await computeSummary(vendorId, fabricId), userId);
+            } catch (err) {
+                throw err;
+            }
+        };
+        return common.returnResult(true, 200, 'Stock updated', { entry: saved.toObject(), summary, undo });
+    } catch (err) {
+        throw err;
+    }
+};
+
 /**
  * Sets the remaining meters of the given rolls (decrease / adjustment).
- * changes: [{ rollId, metersAfter(roll) => number | { error } }] - worked out
- * per roll against the roll as it is now, under the lock.
+ * computeAfter(roll, line) => { meters } | { error } - worked out per roll
+ * against the roll as it is now, under the lock.
  */
 const changeRolls = async (vendorId, fabricId, userId, entryFields, lines, computeAfter) => {
     try {
@@ -473,39 +534,83 @@ const changeRolls = async (vendorId, fabricId, userId, entryFields, lines, compu
                     return common.returnResult(false, 400, 'Nothing changed - every roll already has these meters.');
                 }
 
-                const before = totalsOf(fabric);
-                const setMeters = (pairs) => FabricRoll.bulkWrite(pairs.map(({ id, from, to }) => ({
-                    updateOne: {
-                        filter: { _id: id, vendorId, fabricId, remainingMeters: from },
-                        update: { $set: { remainingMeters: to, updatedBy: userId || null } }
-                    }
-                })), { ordered: true });
-
-                const written = await setMeters(changes.map(({ roll, metersAfter }) => ({ id: roll._id, from: roll.remainingMeters, to: metersAfter })));
-                if (written.modifiedCount !== changes.length) {
-                    // Changed outside the lock meanwhile (should never happen): put back what was written.
-                    await setMeters(changes.map(({ roll, metersAfter }) => ({ id: roll._id, from: metersAfter, to: roll.remainingMeters })));
-                    return common.returnResult(false, 409, 'These rolls were changed meanwhile. Please reload and try again.');
-                }
-
-                const summary = await computeSummary(vendorId, fabricId);
-                const entry = entryBase(vendorId, fabric, userId, entryFields);
-                const saved = await recordEntry({
-                    ...entry,
-                    lines: changes.map(({ roll, metersAfter }) => ({
-                        rollId: roll._id, rollNumber: roll.rollNumber, rollSize: roll.rollSize, metersBefore: roll.remainingMeters, metersAfter
-                    })),
-                    metersChange: round2(changes.reduce((sum, { roll, metersAfter }) => sum + metersAfter - roll.remainingMeters, 0)),
-                    before,
-                    after: totalsOf(summary)
-                }, () => setMeters(changes.map(({ roll, metersAfter }) => ({ id: roll._id, from: metersAfter, to: roll.remainingMeters }))));
-                await saveSummary(vendorId, fabricId, summary, userId);
-
-                return common.returnResult(true, 200, 'Stock updated', { entry: saved.toObject(), summary });
+                const result = await applyRollChanges(vendorId, fabric, userId, entryFields, changes);
+                if (!result.isSuccess) return result;
+                return common.returnResult(true, 200, 'Stock updated', { entry: result.meta.entry, summary: result.meta.summary });
             } catch (err) {
                 throw err;
             }
         });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Orders - the order service takes the locks of every fabric an order cuts
+// (withFabricsLock), checks and cuts each fabric (cutRollsForOrder), saves
+// the order, and undoes the cuts if the order could not be saved.
+// ---------------------------------------------------------------------------
+
+// Runs fn under the stock lock of every listed fabric.
+const withFabricsLock = async (vendorId, fabricIds, fn) => {
+    try {
+        const targets = [...new Set(fabricIds.map(String))].map((id) => ({ Model: FabricRoll, scope: { fabricId: id } }));
+        const result = await precedenceService.withScopeLocks(vendorId, targets, fn);
+        if (!result.isSuccess && result.statusCode === 409 && result.message === BUSY_MESSAGE) {
+            return common.returnResult(false, 409, 'The stock of these fabrics is being changed by another request. Please try again in a moment.');
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Checks that every roll can give what the order cuts from it. Call under
+ * the fabric's lock.
+ * @param {Object} fabric - live fabric ({ _id, name, ... })
+ * @param {Map<string, number>} metersByRoll - rollId -> meters the whole order cuts from it
+ * @returns returnResult - meta { changes: [{ roll, metersAfter }] }
+ */
+const planOrderCuts = async (vendorId, fabric, metersByRoll) => {
+    try {
+        const ids = [...metersByRoll.keys()];
+        const rolls = await FabricRoll.find({ _id: { $in: ids }, vendorId, fabricId: fabric._id, status: 'A' }, ROLL_PROJECTION).lean();
+        if (rolls.length !== ids.length) {
+            return common.returnResult(false, 409, `Some rolls picked for "${fabric.name}" no longer exist. Please pick the rolls again.`);
+        }
+        const changes = [];
+        for (const roll of rolls.sort((a, b) => a.rollNumber - b.rollNumber)) {
+            const wanted = metersByRoll.get(String(roll._id));
+            if (wanted - roll.remainingMeters > EPSILON) {
+                return common.returnResult(false, 409, roll.remainingMeters <= 0
+                    ? `Roll #${roll.rollNumber} of "${fabric.name}" is already used up. Please pick another roll.`
+                    : `Roll #${roll.rollNumber} of "${fabric.name}" has only ${round2(roll.remainingMeters)} m left, but this order cuts ${round2(wanted)} m from it. Please pick the rolls again.`);
+            }
+            changes.push({ roll, metersAfter: Math.max(round2(roll.remainingMeters - wanted), 0) });
+        }
+        return common.returnResult(true, 200, 'Cuts checked', { changes });
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Cuts planned meters (planOrderCuts) for an order: one "Used for order"
+ * entry per fabric. Call under the fabric's lock.
+ * @returns returnResult - meta { entry, summary, undo }
+ */
+const cutRollsForOrder = async (vendorId, fabric, changes, userId, { orderId, orderNumber, entryDate }) => {
+    try {
+        return await applyRollChanges(vendorId, fabric, userId, {
+            type: 'decrease',
+            reason: 'usedForOrder',
+            note: `Order ${orderNumber}`,
+            entryDate,
+            orderId,
+            orderNumber
+        }, changes);
     } catch (err) {
         throw err;
     }
@@ -638,6 +743,10 @@ export default {
     increaseStock,
     decreaseStock,
     adjustStock,
+    findLiveFabric,
+    withFabricsLock,
+    planOrderCuts,
+    cutRollsForOrder,
     fetchHistory,
     fetchHistoryUsers
 };

@@ -3,6 +3,9 @@ import CompanyMaster from '../src/models/CompanyMaster.js';
 import CompanySettings from '../src/models/CompanySettings.js';
 import ModuleMaster from '../src/models/ModuleMaster.js';
 import redisKeys from '../src/utils/redisKeys.js';
+import { RECORD_IMAGES_HARD_MAX } from '../src/models/common/recordImages.js';
+import { FLOW_STEPS_HARD_MAX } from '../src/models/FlowMaster.js';
+import { UNLIMITED_SIZE_CEILING_MB, STORAGE_AREAS } from '../src/constants/storageConstants.js';
 import { runSeed, getArg } from './seedUtils.js';
 
 // Creates (or updates) one vendor with its CompanyMaster and CompanySettings,
@@ -18,6 +21,11 @@ import { runSeed, getArg } from './seedUtils.js';
 // Safe to re-run: matched by domain, updated in place (its _id never changes);
 // existing module assignments are left alone, new modules are added.
 const UNLIMITED = null; // number...Allowed: null = no limit
+// Image limits of Measurement / Embroidery / Makkhi do not accept null as
+// "no limit" (null = uploads not set up), so they get the highest values the
+// platform allows instead.
+const MAX_IMAGE_SIZE_MB = UNLIMITED_SIZE_CEILING_MB[STORAGE_AREAS.IMAGE];
+const MAX_IMAGES = RECORD_IMAGES_HARD_MAX;
 
 runSeed('seedVendor', async () => {
     const domain = getArg('domain', process.env.SEED_VENDOR_DOMAIN || 'localhost').toLowerCase();
@@ -42,16 +50,16 @@ runSeed('seedVendor', async () => {
                 isSendingSMSFeatureOn: true,
                 isMobileVerificationFeatureOn: true,
                 isPDFDownloadableFeatureOn: true,
-                fileUploadSize: 10,
-                numberOfUsersAllowed: 5,
-                numberOfSubModulesAllowedToAssigned: 5,
-                numberOfSubModulesAllowedToAssignedAtOneTime: 5,
+                fileUploadSize: UNLIMITED_SIZE_CEILING_MB[STORAGE_AREAS.FILE],
+                numberOfUsersAllowed: UNLIMITED,
+                numberOfSubModulesAllowedToAssigned: UNLIMITED,
+                numberOfSubModulesAllowedToAssignedAtOneTime: UNLIMITED,
                 isForgotPasswordFunctionalityOn: true,
                 isPasswordChangeFeatureByAdminAllowed: true,
                 isMeasurementMasterFeatureOn: true,
-                imageSizeAllowedInMeasurement: 2,
-                numberOfImagesAllowedInMeasurement: 5,
-                numberOfMeasurementsAllowed: 10,
+                imageSizeAllowedInMeasurement: MAX_IMAGE_SIZE_MB,
+                numberOfImagesAllowedInMeasurement: MAX_IMAGES,
+                numberOfMeasurementsAllowed: UNLIMITED,
                 isCustomersModuleFeatureOn: true,
                 numberOfCustomersAllowed: UNLIMITED,
                 displayITSNumberField: true,
@@ -60,25 +68,25 @@ runSeed('seedVendor', async () => {
                 isSubTypesOfClothesFeatureOn: true,
                 numberOfSubTypesOfClothesAllowed: UNLIMITED,
                 isRoleMasterFeatureOn: true,
-                numberOfRolesAllowed: 5,
+                numberOfRolesAllowed: UNLIMITED,
                 isEmbroideryMasterFeatureOn: true,
-                imageSizeAllowedInEmbroidery: 2,
-                numberOfImagesAllowedInEmbroidery: 5,
-                numberOfEmbroideryAllowed: 10,
+                imageSizeAllowedInEmbroidery: MAX_IMAGE_SIZE_MB,
+                numberOfImagesAllowedInEmbroidery: MAX_IMAGES,
+                numberOfEmbroideryAllowed: UNLIMITED,
                 isMakkhiMasterFeatureOn: true,
-                imageSizeAllowedInMakkhi: 2,
-                numberOfImagesAllowedInMakkhi: 5,
-                numberOfMakkhiAllowed: 10,
+                imageSizeAllowedInMakkhi: MAX_IMAGE_SIZE_MB,
+                numberOfImagesAllowedInMakkhi: MAX_IMAGES,
+                numberOfMakkhiAllowed: UNLIMITED,
                 isFabricMasterFeatureOn: true,
-                sizeOfImagesAllowedInFabricMaster: 2,
-                numberOfImagesAllowedInFabricMaster: 5,
-                numberOfFabricsAllowed: 10,
+                sizeOfImagesAllowedInFabricMaster: UNLIMITED,
+                numberOfImagesAllowedInFabricMaster: UNLIMITED,
+                numberOfFabricsAllowed: UNLIMITED,
                 fabricLowStockThresholdMeters: 50,
                 isFlowMasterFeatureOn: true,
-                numberOfFlowsAllowed: 10,
-                numberOfStepsAllowedInFlow: 30,
+                numberOfFlowsAllowed: UNLIMITED,
+                numberOfStepsAllowedInFlow: FLOW_STEPS_HARD_MAX,
                 isDesignationMasterFeatureOn: true,
-                numberOfDesignationAllowed: 5,
+                numberOfDesignationAllowed: UNLIMITED,
                 isOrderFeatureOn: true,
                 numberOfOrdersAllowed: UNLIMITED
             }

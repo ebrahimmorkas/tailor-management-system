@@ -34,3 +34,17 @@ export const searchCustomers = (params, signal) => {
 /** A new customer typed on the order screen - saved straight away. */
 export const createCustomer = (customer) =>
   apiRequest(`${BASE}/create-customer`, { method: 'POST', body: customer });
+
+/**
+ * One fabric's rolls in stock, for picking what an order is cut from.
+ * @returns {Promise<{ fabricId, rolls: Array<{ _id, rollNumber, rollSize, remainingMeters }> }>}
+ */
+export const getFabricRolls = (fabricId, signal) =>
+  apiRequest(`${BASE}/get-fabric-rolls/${encodeURIComponent(fabricId)}`, { signal });
+
+/**
+ * Saves a new order (see orderForm.buildOrderPayload). Prices are worked out
+ * on the server; the rolls picked are cut from stock.
+ * @returns {Promise<{ _id, orderNumber, orderDate, totalQuantity, totalAmount }>}
+ */
+export const createOrder = (order) => apiRequest(`${BASE}/create-order`, { method: 'POST', body: order });

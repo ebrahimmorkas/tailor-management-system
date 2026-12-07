@@ -2,15 +2,17 @@ import Joi from 'joi';
 import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
+import { encodedId } from './common/encodedIdValidations.js';
+import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES } from '../../models/Order.js';
 
 // What one order item may hold. A sub type (or a cloth without sub types) has
 // 1..measurementSetsMax measurement sets, each with its own quantity,
-// measurements, description and Embroidery / Makkhi tags, and ONE amount for
-// the whole sub type. The amount is worked out from the masters' prices
-// (pieces x sub type price + tagged pieces x design price) and can be typed
-// over. The Create Order screen gets these from get-order-form-data (one
-// source of truth); the order's own body schema will use them once orders are
-// saved. A cloth's quantity / subtotal are sums of its sub types.
+// measurements, description, Embroidery / Makkhi tags and fabrics, and ONE
+// amount for the whole sub type. The amount is worked out from the masters'
+// prices (pieces x sub type price + tagged pieces x design price + meters x
+// fabric price per meter) and can be typed over. The Create Order screen gets
+// these from get-order-form-data, and createOrderSchema uses them (one source
+// of truth). A cloth's quantity / subtotal are sums of its sub types.
 export const ORDER_LIMITS = Object.freeze({
     // Different measurements within one sub type (e.g. 2 kurtas one size, 1 another).
     measurementSetsMax: 20,
@@ -30,7 +32,22 @@ export const ORDER_LIMITS = Object.freeze({
     // above one master price - it covers many pieces plus their designs.
     amountMin: 0,
     amountMax: 9999999999.99,
-    amountDecimals: 2
+    amountDecimals: 2,
+    // Fabrics of one set: rows of (fabric or the customer's own) x pieces x
+    // meters for one piece; every piece has exactly one, so their pieces add
+    // up to the set's quantity.
+    fabricLinesMax: 20,
+    // Meters for one piece: more than 0, up to 2 decimals.
+    metersPerPieceMax: 1000,
+    metersDecimals: 2,
+    // Rolls one fabric row is cut from (joined, e.g. 4 m + 4 m for 8 m).
+    rollsPerFabricMax: 50,
+    // Clothes in one order, and sub types of one cloth.
+    clothesMax: 100,
+    subTypesPerClothMax: 200,
+    // Measurement values sent for one set.
+    measurementsPerSetMax: 500,
+    orderNumberMaxLength: ORDER_NUMBER_MAX_LENGTH
 });
 
 export const ORDER_CUSTOMER_PICKER_LIMIT_DEFAULT = 10;
@@ -75,3 +92,168 @@ export const searchOrderCustomersQuerySchema = Joi.object({
 
 // POST /create-customer - exactly the Customers module's rules.
 export const createOrderCustomerSchema = createCustomerSchema;
+
+// ---------------------------------------------------------------------------
+// POST /create-order
+// Only what the user chose / typed travels: every price, name and calculated
+// amount is worked out again on the server from the masters (the screen's
+// figures are a preview). Ids are encoded - the controller decodes them.
+// ---------------------------------------------------------------------------
+
+const METERS_SCALE = 10 ** ORDER_LIMITS.metersDecimals;
+const AMOUNT_SCALE = 10 ** ORDER_LIMITS.amountDecimals;
+const EPSILON = 1e-6;
+
+// A positive number with at most `scale` decimals, rounded so float noise
+// never reaches the database.
+const decimalNumber = (label, { max, scale, decimals }) => Joi.number()
+    .greater(0)
+    .max(max)
+    .custom((value, helpers) => {
+        const scaled = value * scale;
+        if (Math.abs(scaled - Math.round(scaled)) > EPSILON) return helpers.error('decimal.places');
+        return Math.round(scaled) / scale;
+    })
+    .label(label)
+    .messages({
+        'number.base': '{{#label}} must be a number.',
+        'number.infinity': '{{#label}} must be a number.',
+        'number.greater': '{{#label}} must be more than 0.',
+        'number.max': `{{#label}} must be at most ${max}.`,
+        'number.unsafe': `{{#label}} must be at most ${max}.`,
+        'decimal.places': `{{#label}} can have at most ${decimals} decimals.`,
+        'any.required': '{{#label}} is required.'
+    });
+
+const metersField = (label) => decimalNumber(label, {
+    max: ORDER_LIMITS.metersPerPieceMax * ORDER_LIMITS.quantityMax,
+    scale: METERS_SCALE,
+    decimals: ORDER_LIMITS.metersDecimals
+});
+
+const wholeNumber = (label, min, max) => Joi.number()
+    .integer()
+    .min(min)
+    .max(max)
+    .label(label)
+    .messages({
+        'number.base': '{{#label}} must be a number.',
+        'number.integer': '{{#label}} must be a whole number.',
+        'number.min': `{{#label}} must be at least ${min}.`,
+        'number.max': `{{#label}} must be at most ${max}.`,
+        'number.unsafe': `{{#label}} must be at most ${max}.`,
+        'any.required': '{{#label}} is required.'
+    });
+
+const list = (items, label, max, uniqueBy) => {
+    let schema = Joi.array().items(items).max(max).label(label).messages({
+        'array.base': `{{#label}} must be a list.`,
+        'array.max': `{{#label}} can have at most ${max} entries.`,
+        'array.unique': `{{#label}} lists the same entry twice.`,
+        'array.min': `{{#label}} needs at least one entry.`,
+        'any.required': '{{#label}} is required.'
+    });
+    if (uniqueBy) schema = schema.unique(uniqueBy);
+    return schema;
+};
+
+const designTag = Joi.object({
+    designId: encodedId('Design').required(),
+    pieces: wholeNumber('Pieces', 1, ORDER_LIMITS.quantityMax).required()
+});
+
+const rollCut = Joi.object({
+    rollId: encodedId('Roll').required(),
+    meters: metersField('Meters from a roll').required()
+});
+
+const fabricLine = Joi.object({
+    source: Joi.string().valid(...FABRIC_SOURCES).required().label('Fabric source')
+        .messages({ 'any.only': '{{#label}} must be shop or customer.', 'any.required': '{{#label}} is required.' }),
+    fabricId: Joi.when('source', {
+        is: 'shop',
+        then: encodedId('Fabric').required(),
+        otherwise: Joi.valid(null).default(null).messages({ 'any.only': "The customer's own fabric has no fabric to pick." })
+    }),
+    pieces: wholeNumber('Pieces', 1, ORDER_LIMITS.quantityMax).required(),
+    // Shop: required. Customer's fabric: optional (for reference only).
+    metersPerPiece: Joi.when('source', {
+        is: 'shop',
+        then: decimalNumber('Meters for one piece', { max: ORDER_LIMITS.metersPerPieceMax, scale: METERS_SCALE, decimals: ORDER_LIMITS.metersDecimals }).required(),
+        otherwise: decimalNumber('Meters for one piece', { max: ORDER_LIMITS.metersPerPieceMax, scale: METERS_SCALE, decimals: ORDER_LIMITS.metersDecimals })
+            .allow(null).default(null)
+    }),
+    rolls: Joi.when('source', {
+        is: 'shop',
+        then: list(rollCut, 'Rolls', ORDER_LIMITS.rollsPerFabricMax, 'rollId').default([]),
+        otherwise: Joi.array().max(0).default([]).messages({ 'array.max': "The customer's own fabric is not cut from your rolls." })
+    })
+});
+
+const measurementValue = Joi.object({
+    measurementId: encodedId('Measurement').required(),
+    value: Joi.string().trim().min(1).max(ORDER_LIMITS.measurementValueMaxLength).required().label('Measurement value')
+        .messages({
+            'string.base': '{{#label}} must be text.',
+            'string.empty': '{{#label}} is empty - leave it out instead.',
+            'string.max': `{{#label}} must be at most ${ORDER_LIMITS.measurementValueMaxLength} characters long.`
+        })
+});
+
+const measurementSet = Joi.object({
+    quantity: wholeNumber('Quantity', ORDER_LIMITS.quantityMin, ORDER_LIMITS.quantityMax).required(),
+    description: Joi.string().trim().max(ORDER_LIMITS.descriptionMaxLength).allow('', null).empty(['', null]).default(null)
+        .label('Description')
+        .messages({ 'string.max': `{{#label}} must be at most ${ORDER_LIMITS.descriptionMaxLength} characters long.` }),
+    measurements: list(measurementValue, 'Measurements', ORDER_LIMITS.measurementsPerSetMax, 'measurementId').default([]),
+    embroideries: list(designTag, 'Embroidery', ORDER_LIMITS.designTagsMax, 'designId').default([]),
+    makkhis: list(designTag, 'Makkhi', ORDER_LIMITS.designTagsMax, 'designId').default([]),
+    fabrics: list(fabricLine, 'Fabrics', ORDER_LIMITS.fabricLinesMax).default([])
+});
+
+const orderBlock = Joi.object({
+    // null = the cloth's own block (no sub types).
+    subTypeId: encodedId('Sub type').allow(null).default(null),
+    // Typed over the calculated amount; null = use the calculated one.
+    amount: Joi.number()
+        .min(ORDER_LIMITS.amountMin)
+        .max(ORDER_LIMITS.amountMax)
+        .custom((value, helpers) => {
+            const scaled = value * AMOUNT_SCALE;
+            if (Math.abs(scaled - Math.round(scaled)) > EPSILON) return helpers.error('decimal.places');
+            return Math.round(scaled) / AMOUNT_SCALE;
+        })
+        .allow(null)
+        .default(null)
+        .label('Amount')
+        .messages({
+            'number.base': '{{#label}} must be a number.',
+            'number.min': `{{#label}} cannot be below ${ORDER_LIMITS.amountMin}.`,
+            'number.max': `{{#label}} must be at most ${ORDER_LIMITS.amountMax}.`,
+            'decimal.places': `{{#label}} can have at most ${ORDER_LIMITS.amountDecimals} decimals.`
+        }),
+    sets: list(measurementSet, 'Measurements', ORDER_LIMITS.measurementSetsMax).min(1).required()
+});
+
+const orderItem = Joi.object({
+    clothTypeId: encodedId('Cloth').required(),
+    includeEmbroidery: Joi.boolean().default(false),
+    includeMakkhi: Joi.boolean().default(false),
+    blocks: list(orderBlock, 'Sub types', ORDER_LIMITS.subTypesPerClothMax, 'subTypeId').min(1).required()
+});
+
+export const createOrderSchema = Joi.object({
+    // Manual order numbers only (auto = left out); checked against the
+    // vendor's settings by the service.
+    orderNumber: Joi.string().trim().uppercase().max(ORDER_NUMBER_MAX_LENGTH).allow('', null).empty(['', null]).default(null)
+        .label('Order number')
+        .messages({ 'string.max': `{{#label}} must be at most ${ORDER_NUMBER_MAX_LENGTH} characters long.` }),
+    customerId: encodedId('Customer').allow(null).default(null),
+    items: list(orderItem, 'Clothes', ORDER_LIMITS.clothesMax, 'clothTypeId').min(1).required()
+        .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' })
+});
+
+// GET /get-fabric-rolls/:id
+export const orderFabricIdParamSchema = Joi.object({
+    id: encodedId('Fabric id').required()
+});

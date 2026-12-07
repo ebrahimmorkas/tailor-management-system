@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import * as companySettingsApi from '../api/companySettingsApi';
 import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
 import Checkbox from '../../../../components/common/Checkbox/Checkbox';
@@ -17,9 +16,9 @@ const FORMAT_OPTIONS = [
   { value: 'alphanumeric', label: 'Alphanumeric', description: 'Letters and digits, e.g. TM0001' },
 ];
 
-const MODE_OPTIONS = [
-  { value: 'auto', label: 'Generate automatically', description: 'The next free number is assigned to each new customer.' },
-  { value: 'manual', label: 'Type manually', description: 'You enter the bill number for each new customer.' },
+const modeOptions = (noun, record) => [
+  { value: 'auto', label: 'Generate automatically', description: `The next free number is assigned to each new ${record}.` },
+  { value: 'manual', label: 'Type manually', description: `You enter the ${noun.toLowerCase()} for each new ${record}.` },
 ];
 
 // The first number auto mode would give (same rule as billNumberService.buildBillNumber).
@@ -44,13 +43,21 @@ const validate = (s) => {
 };
 
 /**
- * Company Settings > Bill Number: numeric / alphanumeric, auto / manual,
- * min / max length, and (alphanumeric only) prefix and - / characters.
- * New rules apply to new customers and edited bill numbers only.
+ * Company Settings for a numbered record (Bill Number, Order Number):
+ * numeric / alphanumeric, auto / manual, min / max length, and
+ * (alphanumeric only) prefix and - / characters. New rules apply to new
+ * records and edited numbers only.
  *
+ * @param {string} props.noun - 'Bill number' / 'Order number'
+ * @param {string} props.record - what gets the numbers: 'customer' / 'order'
+ * @param {string} props.idPrefix - unique per card on the page
+ * @param {(signal) => Promise<{ settings }>} props.load
+ * @param {(settings) => Promise<{ settings }>} props.save
+ * @param {string} [props.deletedNote] - what happens to a deleted record's number
  * @param {boolean} [props.readOnly] - view only (the user may not edit Company Settings)
  */
-const BillNumberSettingsCard = ({ readOnly = false }) => {
+const NumberSettingsCard = ({ noun, record, idPrefix, load, save, deletedNote = '', readOnly = false }) => {
+  const lowerNoun = noun.toLowerCase();
   const toast = useToast();
   const toastErrors = useErrorToast();
   const [settings, setSettings] = useState(null);
@@ -61,17 +68,16 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
 
   useEffect(() => {
     const controller = new AbortController();
-    companySettingsApi
-      .getBillNumberSettings(controller.signal)
+    load(controller.signal)
       .then((result) => {
         setSettings(result.settings);
         setSaved(result.settings);
       })
       .catch((err) => {
-        if (err?.name !== 'AbortError') setLoadError(err.message || 'Could not load bill number settings.');
+        if (err?.name !== 'AbortError') setLoadError(err.message || `Could not load ${lowerNoun} settings.`);
       });
     return () => controller.abort();
-  }, []);
+  }, [load, lowerNoun]);
 
   if (loadError) return <p className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{loadError}</p>;
   if (!settings) return <div className="flex justify-center py-10"><Spinner /></div>;
@@ -103,14 +109,14 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
     }
     setSaving(true);
     try {
-      const result = await companySettingsApi.updateBillNumberSettings({
+      const result = await save({
         ...settings,
         minLength: Number(settings.minLength),
         maxLength: Number(settings.maxLength),
       });
       setSettings(result.settings);
       setSaved(result.settings);
-      toast.success('Bill number settings saved.');
+      toast.success(`${noun} settings saved.`);
     } catch (err) {
       const fieldErrors = {};
       (err.errors || []).forEach((e) => {
@@ -132,16 +138,16 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
       <fieldset disabled={readOnly} className="space-y-6">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           <RadioGroup
-            label="Bill number type"
-            name="bill-format"
+            label={`${noun} type`}
+            name={`${idPrefix}-format`}
             options={FORMAT_OPTIONS}
             value={settings.format}
             onChange={(value) => setField('format', value)}
           />
           <RadioGroup
-            label="Bill number entry"
-            name="bill-mode"
-            options={MODE_OPTIONS}
+            label={`${noun} entry`}
+            name={`${idPrefix}-mode`}
+            options={modeOptions(noun, record)}
             value={settings.generationMode}
             onChange={(value) => setField('generationMode', value)}
           />
@@ -152,7 +158,7 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
             label="Minimum length"
             type="number"
             name="minLength"
-            id="bill-min-length"
+            id={`${idPrefix}-min-length`}
             min={LENGTH_MIN}
             max={LENGTH_MAX}
             value={String(settings.minLength)}
@@ -163,7 +169,7 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
             label="Maximum length"
             type="number"
             name="maxLength"
-            id="bill-max-length"
+            id={`${idPrefix}-max-length`}
             min={LENGTH_MIN}
             max={LENGTH_MAX}
             value={String(settings.maxLength)}
@@ -174,7 +180,7 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
             <InputField
               label="Prefix (optional)"
               name="prefix"
-              id="bill-prefix"
+              id={`${idPrefix}-prefix`}
               placeholder="e.g. TM"
               maxLength={PREFIX_MAX}
               autoComplete="off"
@@ -187,10 +193,10 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
 
         {isAlphanumeric && (
           <Checkbox
-            id="bill-allow-special"
+            id={`${idPrefix}-allow-special`}
             name="allowSpecialCharacters"
-            label="Allow - and / in bill numbers"
-            description="For bill numbers like A-102 or 2025/15 typed by you."
+            label={`Allow - and / in ${lowerNoun}s`}
+            description={`For ${lowerNoun}s like A-102 or 2025/15 typed by you.`}
             checked={!!settings.allowSpecialCharacters}
             onChange={(e) => setField('allowSpecialCharacters', e.target.checked)}
           />
@@ -199,14 +205,14 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
         <div className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-700">
           {settings.generationMode === 'auto' ? (
             preview
-              ? <>First automatic bill number with these settings: <span className="font-mono font-semibold">{preview}</span></>
+              ? <>First automatic {lowerNoun} with these settings: <span className="font-mono font-semibold">{preview}</span></>
               : <span className="text-red-600">The prefix leaves no room for the number - raise the maximum length.</span>
           ) : (
-            <>You will type the bill number for every new customer.</>
+            <>You will type the {lowerNoun} for every new {record}.</>
           )}
           <p className="mt-1 text-xs text-gray-500">
-            Changes apply to new customers and edited bill numbers only. Existing bill numbers stay as they are.
-            A deleted customer&apos;s bill number is never reused.
+            Changes apply to new {record}s and edited {lowerNoun}s only. Existing {lowerNoun}s stay as they are.
+            {deletedNote && <> {deletedNote}</>}
           </p>
         </div>
 
@@ -226,4 +232,4 @@ const BillNumberSettingsCard = ({ readOnly = false }) => {
   );
 };
 
-export default BillNumberSettingsCard;
+export default NumberSettingsCard;

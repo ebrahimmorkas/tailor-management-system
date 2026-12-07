@@ -5,7 +5,7 @@ import authorize from '../middlewares/authorize.js';
 import checkModuleAssigned from '../middlewares/checkModuleAssigned.js';
 import checkPermission from '../middlewares/checkPermission.js';
 import validate from '../middlewares/validate.js';
-import { billNumberSettingsSchema, moduleDisplayNamesSchema, fabricRollSizesSchema } from '../middlewares/validations/companySettingsValidations.js';
+import { billNumberSettingsSchema, orderNumberSettingsSchema, moduleDisplayNamesSchema, fabricRollSizesSchema } from '../middlewares/validations/companySettingsValidations.js';
 
 // The vendor's own settings: logged-in owner or staff + COMPANY_SETTINGS
 // module + the user's permission (view to read, edit to change).
@@ -16,6 +16,10 @@ const router = Router();
 
 router.get('/get-bill-number-settings', ...base, checkPermission(MODULE, 'view'), companySettingsController.getBillNumberSettings);
 router.put('/update-bill-number-settings', ...base, checkPermission(MODULE, 'edit'), validate(billNumberSettingsSchema, 'body'), companySettingsController.updateBillNumberSettings);
+
+// Order numbers - only while the vendor has the Orders module.
+router.get('/get-order-number-settings', ...base, checkModuleAssigned('ORDERS'), checkPermission(MODULE, 'view'), companySettingsController.getOrderNumberSettings);
+router.put('/update-order-number-settings', ...base, checkModuleAssigned('ORDERS'), checkPermission(MODULE, 'edit'), validate(orderNumberSettingsSchema, 'body'), companySettingsController.updateOrderNumberSettings);
 
 // What Embroidery / Makkhi records are called (e.g. on an order). Only the
 // names of modules the vendor has fully on are listed / accepted.

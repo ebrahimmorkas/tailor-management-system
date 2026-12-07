@@ -85,6 +85,8 @@ const formatEntry = (entry) => {
             reason: entry.reason,
             reasonLabel: entry.reason ? STOCK_REASON_LABELS[entry.reason] : null,
             note: entry.note,
+            // Cut for an order: its number (the entry's reason is usedForOrder).
+            orderNumber: entry.orderNumber ?? null,
             entryDate: entry.entryDate,
             recordedAt: entry.createdAt,
             userName: entry.userName ?? null,

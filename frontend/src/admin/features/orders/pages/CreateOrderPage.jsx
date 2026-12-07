@@ -20,7 +20,12 @@ import {
   DESIGN_KINDS,
   DESIGN_KIND_BY_KEY,
   formatAmount,
+  buildOrderPayload,
+  setHasFabricData,
 } from '../orderForm';
+import { rollUsage, copyFabricLines } from '../orderFabrics';
+import InputField from '../../../../components/common/InputField/InputField';
+import { useToast, useErrorToast } from '../../../../components/common/Toast';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import Button from '../../../../components/common/Buttons/Button';
 import Accordion from '../../../../components/common/Accordion/Accordion';
@@ -49,8 +54,10 @@ const Panel = ({ title, description, children }) => (
   </section>
 );
 
+const ORDER_NUMBER_PATTERN = /[^A-Z0-9/-]/g;
+
 /**
- * Create Order (part 1 - nothing is saved yet):
+ * Create Order:
  *   1. the customer - picked from Customers, or added here (saved at once);
  *   2. the clothes - several Types of Clothes at once; one accordion item per
  *      cloth, in the order they were picked (several can be open; everything
@@ -67,6 +74,11 @@ const Panel = ({ title, description, children }) => (
  *      assigned, whatever its flags); then each set can tag designs with how
  *      many of its pieces use each (a piece has at most one of each kind).
  *      Unticking asks, then only hides the tags.
+ *   6. per set - its fabrics (when the vendor has Fabric Master): shop
+ *      fabric (priced per meter, cut from picked rolls while stock is kept)
+ *      or the customer's own; their pieces add up to the set's quantity.
+ *   7. Save - checked and priced again on the server; the rolls are cut and
+ *      the order number given (or typed, when Company Settings says so).
  * Cloths and their sub types share a colour; sub types are labelled as such.
  * Removing a cloth, sub type or set that has typed data asks first, and so
  * does copying over measurements already typed.
@@ -74,6 +86,8 @@ const Panel = ({ title, description, children }) => (
 const CreateOrderPage = () => {
   const access = useModuleAccess('ORDERS');
   const canCreate = access.can('create');
+  const toast = useToast();
+  const toastErrors = useErrorToast();
 
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -84,6 +98,13 @@ const CreateOrderPage = () => {
   const [selectedTypeIds, setSelectedTypeIds] = useState([]);
   const [sections, setSections] = useState({});
   const [openTypeIds, setOpenTypeIds] = useState([]);
+  const [orderNumber, setOrderNumber] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  // The last order saved here: { orderNumber, totalAmount }.
+  const [lastSaved, setLastSaved] = useState(null);
+  // fabricId -> Promise of its rolls in stock (dropped after a save attempt).
+  const rollsCache = useRef(new Map());
   // What waits for "are you sure?":
   //   { kind: 'types', nextIds, names } | { kind: 'subTypes', typeId, nextIds, names }
   //   { kind: 'set', typeId, blockKey, setId, names }
@@ -137,6 +158,31 @@ const CreateOrderPage = () => {
     return { embroidery: catalogOf(data?.embroideries), makkhi: catalogOf(data?.makkhis) };
   }, [data]);
   const clothOptions = useMemo(() => clothTypes.map((type) => ({ value: type._id, label: type.name })), [clothTypes]);
+  // { on, stockTracked, items, byId } - see orderFabrics.js.
+  const fabricCatalog = useMemo(() => {
+    const items = data?.fabrics || [];
+    return {
+      on: !!data?.features?.fabrics,
+      stockTracked: !!data?.features?.fabricStock,
+      items,
+      byId: new Map(items.map((fabric) => [fabric._id, fabric])),
+    };
+  }, [data]);
+  const fabricsOn = fabricCatalog.on;
+  const isManualNumber = data?.orderNumber?.generationMode === 'manual';
+
+  // A fabric's rolls in stock, loaded once per fabric while picking.
+  const loadRolls = useCallback((fabricId) => {
+    if (!rollsCache.current.has(fabricId)) {
+      const promise = api.getFabricRolls(fabricId).then((result) => result.rolls);
+      promise.catch(() => rollsCache.current.delete(fabricId));
+      rollsCache.current.set(fabricId, promise);
+    }
+    return rollsCache.current.get(fabricId);
+  }, []);
+
+  // Meters every other fabric row of this order takes from each roll.
+  const getRollUsage = useCallback((lineId) => rollUsage(latest.current.sections, lineId), []);
 
   // --- Clothes ------------------------------------------------------------
   const applyTypes = useCallback((nextIds) => {
@@ -149,11 +195,11 @@ const CreateOrderPage = () => {
     setSections((prev) => {
       const next = {};
       nextIds.forEach((id) => {
-        next[id] = prev[id] || createSection(typeById.get(id), subTypesEnabled);
+        next[id] = prev[id] || createSection(typeById.get(id), subTypesEnabled, fabricsOn);
       });
       return next;
     });
-  }, [typeById, subTypesEnabled]);
+  }, [typeById, subTypesEnabled, fabricsOn]);
 
   const requestTypes = useCallback((nextIds) => {
     const { selectedTypeIds: current, sections: currentSections } = latest.current;
@@ -174,9 +220,9 @@ const CreateOrderPage = () => {
     setSections((prev) => {
       const section = prev[typeId];
       if (!section) return prev;
-      return { ...prev, [typeId]: withSubTypes(section, nextIds) };
+      return { ...prev, [typeId]: withSubTypes(section, nextIds, fabricsOn) };
     });
-  }, []);
+  }, [fabricsOn]);
 
   const requestSubTypes = useCallback((typeId, nextIds) => {
     const section = latest.current.sections[typeId];
@@ -226,8 +272,18 @@ const CreateOrderPage = () => {
     if (field === 'quantity') value = sanitizeQuantity(rawValue, limits);
     else if (field === 'description') value = sanitizeDescription(rawValue, limits);
     else return;
-    updateSet(typeId, blockKey, setId, (set) => ({ ...set, [field]: value }));
+    updateSet(typeId, blockKey, setId, (set) => {
+      // One fabric row takes every piece, so it follows the quantity.
+      if (field === 'quantity' && set.fabrics.length === 1 && value) {
+        return { ...set, quantity: value, fabrics: [{ ...set.fabrics[0], pieces: value }] };
+      }
+      return { ...set, [field]: value };
+    });
   }, [limits, updateSet]);
+
+  const changeFabrics = useCallback((typeId, blockKey, setId, fabrics) => {
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, fabrics }));
+  }, [updateSet]);
 
   // A block's amount: text typed over the calculated one, or null to go back
   // to the calculated one.
@@ -279,14 +335,17 @@ const CreateOrderPage = () => {
     else applyRemoveSet(typeId, blockKey, setId);
   }, [applyRemoveSet]);
 
-  // Copies the measurements only (not quantity, tags or description).
+  // Copies the measurements and the fabrics (fabric, pieces, meters - the
+  // rolls are picked again); not quantity, tags or description.
   const applyCopySet = useCallback((typeId, blockKey, targetSetId, sourceSetId) => {
     updateBlock(typeId, blockKey, (block) => {
       const source = block.sets.find((set) => set.id === sourceSetId);
       if (!source) return block;
       return {
         ...block,
-        sets: block.sets.map((set) => (set.id === targetSetId ? { ...set, values: { ...source.values } } : set)),
+        sets: block.sets.map((set) => (set.id === targetSetId
+          ? { ...set, values: { ...source.values }, fabrics: copyFabricLines(source.fabrics) }
+          : set)),
       };
     });
   }, [updateBlock]);
@@ -296,7 +355,7 @@ const CreateOrderPage = () => {
     const targetIndex = sets.findIndex((set) => set.id === targetSetId);
     const sourceIndex = sets.findIndex((set) => set.id === sourceSetId);
     if (targetIndex < 0 || sourceIndex < 0) return;
-    if (setHasMeasurements(sets[targetIndex])) {
+    if (setHasMeasurements(sets[targetIndex]) || setHasFabricData(sets[targetIndex])) {
       setPendingRemoval({
         kind: 'copy',
         typeId,
@@ -320,12 +379,68 @@ const CreateOrderPage = () => {
       if (!clothType) return;
       const include = includedDesigns(section, designsAvailable);
       summaries[typeId] = {
-        ...sectionTotals(section, clothType, include, designCatalog),
-        hasErrors: sectionHasErrors(section, limits, designsAvailable),
+        ...sectionTotals(section, clothType, include, designCatalog, fabricCatalog),
+        hasErrors: sectionHasErrors(section, limits, designsAvailable, fabricCatalog),
       };
     });
     return summaries;
-  }, [sections, limits, designsAvailable, designCatalog, typeById]);
+  }, [sections, limits, designsAvailable, designCatalog, fabricCatalog, typeById]);
+
+  // --- Saving -------------------------------------------------------------
+  const resetForm = () => {
+    setCustomer(null);
+    setSelectedTypeIds([]);
+    setSections({});
+    setOpenTypeIds([]);
+    setOrderNumber('');
+  };
+
+  // What still needs doing before the order can be saved.
+  const problems = (() => {
+    if (!data) return [];
+    const list = [];
+    if (isManualNumber && !orderNumber.trim()) list.push('Enter the order number.');
+    if (data.features.customers.search && !customer) list.push('Choose the customer.');
+    if (selectedTypeIds.length === 0) list.push('Select at least one cloth.');
+    const withErrors = selectedTypeIds.filter((id) => sectionSummaries[id]?.hasErrors).map((id) => typeById.get(id)?.name || 'a cloth');
+    if (withErrors.length) list.push(`Fix what is marked "Check" in ${listNames(withErrors)}.`);
+    return list;
+  })();
+
+  const handleSave = async () => {
+    if (problems.length) {
+      setSaveError(problems.join(' '));
+      toastErrors(problems);
+      return;
+    }
+    setSaving(true);
+    setSaveError('');
+    try {
+      const result = await api.createOrder(buildOrderPayload({
+        orderNumber: isManualNumber ? orderNumber.trim() : null,
+        customer,
+        selectedTypeIds,
+        sections,
+        available: designsAvailable,
+        fabricCatalog,
+      }));
+      rollsCache.current.clear();
+      setLastSaved({ orderNumber: result.orderNumber, totalAmount: result.totalAmount });
+      resetForm();
+      toast.success(`Order ${result.orderNumber} saved.`);
+      // Fresh fabric stock for the next order.
+      if (fabricsOn) setReloadKey((k) => k + 1);
+    } catch (err) {
+      // Stock may have changed meanwhile - read the rolls again when picking.
+      rollsCache.current.clear();
+      const fieldMessages = (err.errors || []).map((e) => e.message);
+      const message = err.message && err.message !== 'Validation failed' ? err.message : 'The order could not be saved.';
+      setSaveError(fieldMessages.length ? `${message} ${fieldMessages.slice(0, 3).join(' ')}` : message);
+      toastErrors({}, message);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const confirmRemoval = () => {
     const pending = pendingRemoval;
@@ -463,6 +578,10 @@ const CreateOrderPage = () => {
           embroideryAvailable={designsAvailable.embroidery}
           makkhiAvailable={designsAvailable.makkhi}
           designCatalog={designCatalog}
+          fabricCatalog={fabricCatalog}
+          loadRolls={loadRolls}
+          getRollUsage={getRollUsage}
+          onFabricsChange={changeFabrics}
           limits={limits}
           onIncludeChange={requestInclude}
           onTagsChange={changeTags}
@@ -482,6 +601,29 @@ const CreateOrderPage = () => {
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
       {header}
+
+      {lastSaved && (
+        <Alert variant="success" title={`Order ${lastSaved.orderNumber} saved`} dismissible onDismiss={() => setLastSaved(null)}>
+          Total {formatAmount(Math.round(lastSaved.totalAmount * 100))}. The form is ready for the next order.
+        </Alert>
+      )}
+
+      {isManualNumber && (
+        <Panel title="Order number" description="Type this order's number (set to manual in Company Settings).">
+          <div className="max-w-xs">
+            <InputField
+              id="order-number"
+              name="orderNumber"
+              label="Order number"
+              required
+              autoComplete="off"
+              value={orderNumber}
+              maxLength={data.limits.orderNumberMaxLength}
+              onChange={(e) => setOrderNumber(e.target.value.toUpperCase().replace(ORDER_NUMBER_PATTERN, ''))}
+            />
+          </div>
+        </Panel>
+      )}
 
       <Panel title="Customer" description="Search an existing customer, or add a new one.">
         {features.customers.search ? (
@@ -520,6 +662,9 @@ const CreateOrderPage = () => {
         {features.clothTypes && !features.measurements && (
           <p className="mt-3 text-sm text-gray-500">Measurement Master is not available for your account, so no measurement fields are shown.</p>
         )}
+        {fabricsOn && fabricCatalog.items.length === 0 && (
+          <Alert variant="warning" className="mt-3">There are no active fabrics in Fabric Master yet - only the customer&apos;s own fabric can be chosen.</Alert>
+        )}
       </Panel>
 
       {accordionItems.length > 0 && (
@@ -541,8 +686,16 @@ const CreateOrderPage = () => {
               <span>Total quantity <span className="font-semibold text-gray-900 tabular-nums">{totalQuantity}</span></span>
               <span>Grand total <span className="font-semibold text-blue-700 tabular-nums">{formatAmount(grandTotalCents)}</span></span>
             </span>
-            <span className="text-gray-500">{customer ? `For ${customer.name || `Bill ${customer.billNumber}`}` : 'No customer chosen yet'}</span>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+              <span className="text-gray-500">{customer ? `For ${customer.name || `Bill ${customer.billNumber}`}` : 'No customer chosen yet'}</span>
+              <Button onClick={handleSave} loading={saving} loadingText="Saving…">Save order</Button>
+            </div>
           </div>
+          {saveError && (
+            <Alert variant="error" title="The order was not saved" dismissible onDismiss={() => setSaveError('')}>
+              {saveError}
+            </Alert>
+          )}
         </div>
       )}
 

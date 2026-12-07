@@ -89,6 +89,9 @@ const fabricStockEntrySchema = new mongoose.Schema({
             message: 'An entry must change between 1 and 1000 rolls.'
         }
     },
+    // Cut for an order (reason usedForOrder): which one, as numbered then.
+    orderId: { type: mongoose.Types.ObjectId, ref: 'Order', default: null },
+    orderNumber: { type: String, default: null },
     // Sum of (metersAfter - metersBefore): + in, - out.
     metersChange: { type: Number, required: true },
     // The fabric's stock just before and just after.
@@ -104,5 +107,7 @@ const fabricStockEntrySchema = new mongoose.Schema({
 fabricStockEntrySchema.index({ vendorId: 1, fabricId: 1, entryDate: -1, createdAt: -1 });
 fabricStockEntrySchema.index({ vendorId: 1, entryDate: -1, createdAt: -1 });
 fabricStockEntrySchema.index({ vendorId: 1, createdBy: 1, entryDate: -1 });
+// An order's stock entries.
+fabricStockEntrySchema.index({ vendorId: 1, orderId: 1 }, { partialFilterExpression: { orderId: { $type: 'objectId' } } });
 
 export default mongoose.model('FabricStockEntry', fabricStockEntrySchema);

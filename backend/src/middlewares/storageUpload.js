@@ -126,7 +126,7 @@ const createUploadMiddleware = ({ area, areaConfig, fieldName, maxSizeField, max
 const buildHandler = ({ area, areaConfig, fieldName, maxSizeField, maxCount, useDisk }) => {
     return (req, res, next) => {
         try {
-            const maxSizeMB = getMaxSizeMB(req.companyMasterData, maxSizeField);
+            const maxSizeMB = getMaxSizeMB(req.companyMasterData, maxSizeField, area);
             const allowedFormats = getAllowedFormats(area, req.websiteMasterData);
             // Files are optional: when uploads are not set up (no size limit
             // for this vendor, or no allowed formats), the rest of the form is

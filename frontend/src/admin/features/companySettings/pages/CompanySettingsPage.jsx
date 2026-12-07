@@ -1,11 +1,13 @@
 import Card from '../../../../components/common/Card/Card';
 import BillNumberSettingsCard from '../components/BillNumberSettingsCard';
 import ModuleDisplayNamesCard from '../components/ModuleDisplayNamesCard';
+import FabricRollSizesCard from '../components/FabricRollSizesCard';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 
 /**
- * Company Settings: the vendor's own configuration - Bill Number and Display
- * names (shown only when the vendor has a module that has one) so far; the
+ * Company Settings: the vendor's own configuration - Bill Number, Display
+ * names (shown only when the vendor has a module that has one) and Fabric
+ * roll sizes (shown only while Fabric Master is on) so far; the
  * remaining sections (company details, contacts, policies, ...) will be added
  * here as their own cards. A user without the Edit permission sees them
  * read-only.
@@ -29,6 +31,8 @@ const CompanySettingsPage = () => {
       </Card>
 
       <ModuleDisplayNamesCard readOnly={!access.can('edit')} />
+
+      <FabricRollSizesCard readOnly={!access.can('edit')} />
     </div>
   );
 };

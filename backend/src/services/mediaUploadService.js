@@ -132,7 +132,7 @@ const checkFile = async ({ area, file, maxSizeField, companyMasterData, websiteM
 
         // Also enforced while receiving (storageUpload) - checked again here
         // so the service is safe whoever calls it.
-        const maxSizeMB = getMaxSizeMB(companyMasterData, maxSizeField);
+        const maxSizeMB = getMaxSizeMB(companyMasterData, maxSizeField, area);
         if (!maxSizeMB) {
             logger.logWarning('Upload size limit not configured in CompanyMaster', { area, maxSizeField });
             return common.returnResult(false, 503, `${getAreaTitle(area)} uploads are not set up for your account yet. Please contact support.`);

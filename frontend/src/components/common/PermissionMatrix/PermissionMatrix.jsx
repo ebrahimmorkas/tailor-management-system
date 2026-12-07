@@ -41,7 +41,7 @@ const Box = ({ checked, indeterminate = false, disabled, tone, label, onChange }
  * @param {string} [props.emptyText]
  */
 const PermissionMatrix = ({
-  permissions = [],
+  permissions: allPermissions = [],
   rows = [],
   getCellState,
   onToggle,
@@ -55,6 +55,10 @@ const PermissionMatrix = ({
   if (rows.length === 0) {
     return <p className="rounded-lg border border-dashed border-gray-200 px-4 py-6 text-center text-sm text-gray-500">{emptyText}</p>;
   }
+
+  // Only the columns at least one row can use - a permission that belongs to
+  // a single module (e.g. Increase stock) adds no empty column elsewhere.
+  const permissions = allPermissions.filter((permission) => rows.some((row) => row.availablePermissions.includes(permission.key)));
 
   const cellsOf = (row) => permissions.map((permission) => {
     const available = row.availablePermissions.includes(permission.key);

@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { auditFields } from './common/auditFields.js';
+import { rollSizeField, ROLL_SIZES_HARD_MAX } from './common/rollSize.js';
 
 // Bill number settings (used by the Customers module)
 export const BILL_NUMBER_FORMATS = ['numeric', 'alphanumeric'];
@@ -133,6 +134,19 @@ const companySettingsSchema = new mongoose.Schema({
     // the Create Order module.
     embroideryDisplayName: displayNameField('Embroidery'),
     makkhiDisplayName: displayNameField('Makkhi'),
+
+    // The roll sizes (meters per roll) this vendor buys fabric in, e.g.
+    // [30, 45, 55.5] - smallest first, no duplicates. Fabric Master stock
+    // rows pick from these. Empty until the vendor adds some. Removing a size
+    // leaves fabrics that already have stock of it unchanged.
+    fabricRollSizes: {
+        type: [rollSizeField()],
+        default: [],
+        validate: [
+            { validator: (sizes) => sizes.length <= ROLL_SIZES_HARD_MAX, message: `At most ${ROLL_SIZES_HARD_MAX} roll sizes can be saved.` },
+            { validator: (sizes) => new Set(sizes).size === sizes.length, message: 'Each roll size can be listed only once.' }
+        ]
+    },
 
     ...auditFields
 }, {

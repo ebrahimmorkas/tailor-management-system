@@ -259,6 +259,26 @@ export const MakkhiIcon = (props) => (
   </svg>
 );
 
+// A fabric roll (a cylinder with the cloth unrolling from it).
+export const FabricIcon = (props) => (
+  <svg {...base} {...props}>
+    <ellipse cx="7.5" cy="7.5" rx="3" ry="4.5" />
+    <circle cx="7.5" cy="7.5" r="1" />
+    <path d="M7.5 3h9a3 4.5 0 010 9h-9" />
+    <path d="M16.5 12v8.25l-2.25-1.5-2.25 1.5V12" />
+  </svg>
+);
+
+// Stacked boxes on a shelf (stock).
+export const StockIcon = (props) => (
+  <svg {...base} {...props}>
+    <rect x="3.75" y="11.25" width="7.5" height="6.75" rx="1" />
+    <rect x="12.75" y="11.25" width="7.5" height="6.75" rx="1" />
+    <rect x="8.25" y="3.75" width="7.5" height="6.75" rx="1" />
+    <path d="M2.25 20.25h19.5" />
+  </svg>
+);
+
 // Three connected steps (the order flow between shops).
 export const FlowIcon = (props) => (
   <svg {...base} {...props}>

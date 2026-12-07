@@ -180,6 +180,17 @@ export const AREA_CONFIG = Object.freeze({
     })
 });
 
+// The largest file one request may carry when a vendor's CompanyMaster size
+// limit is "no limit" (null - only for fields in OPEN_LIMIT_FIELDS,
+// utils/uploadRules.js). A safety ceiling, not a plan limit: images and files
+// are held in RAM while they are checked, so "unlimited" can never mean an
+// unbounded upload.
+export const UNLIMITED_SIZE_CEILING_MB = Object.freeze({
+    [STORAGE_AREAS.IMAGE]: 25,
+    [STORAGE_AREAS.VIDEO]: 500,
+    [STORAGE_AREAS.FILE]: 25
+});
+
 // Whose account an upload went to.
 export const CREDENTIAL_SOURCES = Object.freeze({
     VENDOR: 'vendor',

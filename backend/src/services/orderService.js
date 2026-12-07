@@ -11,8 +11,11 @@ import moduleMasterService from './moduleMasterService.js';
 import customerService from './customerService.js';
 import fabricStockService from './fabricStockService.js';
 import orderNumberService from './orderNumberService.js';
-import { settle } from './common/precedenceService.js';
+import FabricRoll from '../models/FabricRoll.js';
+import precedenceService, { settle, LIVE_STATUSES, BUSY_MESSAGE } from './common/precedenceService.js';
 import { STOCK_ENTRY_ROLLS_MAX } from '../models/FabricStockEntry.js';
+import { ORDERS_LIMIT_WHEN_MISSING } from '../models/Order.js';
+import { DEFAULT_TIMEZONE, monthRange } from '../utils/zonedDate.js';
 import common from '../utils/common.js';
 
 // Flags of the modules the order screen reads from (each module's own flag,
@@ -562,8 +565,10 @@ const buildOrderItems = (items, masters, features) => {
         for (const item of items) {
             const clothType = masters.types.get(String(item.clothTypeId));
             if (!clothType) return { result: stale('A cloth picked is no longer active.') };
+            // Sub types are only loaded while they are on (and, on an edit,
+            // as the order had them) - so "has any" decides the cloth's shape.
             const subTypes = masters.subTypesByType.get(String(clothType._id)) || new Map();
-            const hasSubTypes = features.subTypes && subTypes.size > 0;
+            const hasSubTypes = subTypes.size > 0;
             const include = {
                 embroidery: item.includeEmbroidery && features.embroidery,
                 makkhi: item.includeMakkhi && features.makkhi
@@ -612,9 +617,11 @@ const buildOrderItems = (items, masters, features) => {
     }
 };
 
-// The order's customer as saved on it, or a refusal.
-const resolveOrderCustomer = async (vendorId, customerId, features) => {
+// The order's customer as saved on it, or a refusal. kept: on an edit, the
+// customer the order already has - kept as saved (even if no longer active).
+const resolveOrderCustomer = async (vendorId, customerId, features, kept = null) => {
     try {
+        if (kept && customerId && String(kept._id) === String(customerId)) return { customer: kept };
         if (!features.customers.search) {
             return customerId ? { result: common.returnResult(false, 403, 'Customers cannot be chosen for your account.') } : { customer: null };
         }
@@ -741,6 +748,9 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
         const { features } = resolved;
         if (!features.clothTypes) return common.returnResult(false, 403, 'Types of Clothes is not available for your account, so an order cannot be taken.');
 
+        const limitRefusal = await checkOrderLimits(vendorId, companyMasterData);
+        if (limitRefusal) return limitRefusal;
+
         const settings = orderNumberService.resolveOrderNumberSettings(companySettingsData);
         const isAuto = settings.generationMode === 'auto';
         if (!isAuto) {
@@ -793,10 +803,781 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
     }
 };
 
+// ---------------------------------------------------------------------------
+// Limits (CompanyMaster)
+//   numberOfOrdersAllowed        - active + inactive orders
+//   numberOfOrdersAllowedInMonth - orders taken this calendar month (IST),
+//                                  deleted ones included
+// null = no limit; not set at all = ORDERS_LIMIT_WHEN_MISSING.
+// ---------------------------------------------------------------------------
+
+const LIMIT_FIELDS = Object.freeze({ total: 'numberOfOrdersAllowed', month: 'numberOfOrdersAllowedInMonth' });
+const ALL_STATUSES = Object.freeze(['A', 'I', 'D']);
+
+const resolveLimit = (companyMasterData, field) => {
+    try {
+        const limit = companyMasterData?.[field];
+        return limit === undefined ? ORDERS_LIMIT_WHEN_MISSING : limit;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Both counts are served by the { vendorId, status, orderDate } index.
+const countOrders = async (vendorId, { total = true, month = true } = {}) => {
+    try {
+        const range = monthRange(new Date(), DEFAULT_TIMEZONE);
+        const [totalCount, monthCount] = await Promise.all([
+            total ? Order.countDocuments({ vendorId, status: { $in: LIVE_STATUSES } }) : null,
+            month ? Order.countDocuments({ vendorId, status: { $in: ALL_STATUSES }, orderDate: { $gte: range.start, $lt: range.end } }) : null
+        ]);
+        return { total: totalCount, month: monthCount };
+    } catch (err) {
+        throw err;
+    }
+};
+
+const usageOf = (used, limit) => {
+    try {
+        return { used, limit, remaining: limit === null ? null : Math.max(limit - used, 0) };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * How many orders the vendor has against both limits.
+ * @returns returnResult - meta { usage: { total, month } } - each { used, limit, remaining }
+ */
+const fetchUsage = async (vendorId, companyMasterData) => {
+    try {
+        const counts = await countOrders(vendorId);
+        return common.returnResult(true, 200, 'Order usage fetched successfully', {
+            usage: {
+                total: usageOf(counts.total, resolveLimit(companyMasterData, LIMIT_FIELDS.total)),
+                month: usageOf(counts.month, resolveLimit(companyMasterData, LIMIT_FIELDS.month))
+            }
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// A refusal when either limit is reached, else null. Unlimited ones are not counted.
+const checkOrderLimits = async (vendorId, companyMasterData) => {
+    try {
+        const totalLimit = resolveLimit(companyMasterData, LIMIT_FIELDS.total);
+        const monthLimit = resolveLimit(companyMasterData, LIMIT_FIELDS.month);
+        if (totalLimit === null && monthLimit === null) return null;
+        if (totalLimit === 0 || monthLimit === 0) {
+            return common.returnResult(false, 403, 'Your plan does not include taking orders. Contact support to raise the limit.');
+        }
+        const counts = await countOrders(vendorId, { total: totalLimit !== null, month: monthLimit !== null });
+        if (totalLimit !== null && counts.total >= totalLimit) {
+            return common.returnResult(false, 403, `You can have at most ${totalLimit} orders. Delete one or contact support to raise the limit.`);
+        }
+        if (monthLimit !== null && counts.month >= monthLimit) {
+            return common.returnResult(false, 403, `You can take at most ${monthLimit} orders in a month, and this month's are used up (deleted orders count too). Contact support to raise the limit.`);
+        }
+        return null;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Orders list / one order
+// ---------------------------------------------------------------------------
+
+const LIST_PROJECTION = Object.freeze({
+    orderNumber: 1, orderDate: 1, customer: 1, totalQuantity: 1, totalAmount: 1, status: 1, createdAt: 1, updatedAt: 1
+});
+// Each served by an index starting { vendorId, status }.
+const LIST_SORTS = Object.freeze({
+    newest: { orderDate: -1, _id: -1 },
+    oldest: { orderDate: 1, _id: 1 },
+    amountHigh: { totalAmount: -1, _id: -1 },
+    amountLow: { totalAmount: 1, _id: 1 }
+});
+
+const escapeRegex = (text) => {
+    try {
+        return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Order number, customer name, phone or bill number - starts with / contains.
+const buildListSearchFilter = (search, searchMode) => {
+    try {
+        if (!search) return {};
+        const pattern = `${searchMode === 'contains' ? '' : '^'}${escapeRegex(search)}`;
+        return {
+            $or: [
+                { orderNumber: { $regex: pattern.toUpperCase() } },
+                { 'customer.name': { $regex: pattern, $options: 'i' } },
+                { 'customer.phoneNumber': { $regex: pattern } },
+                { 'customer.billNumber': { $regex: pattern, $options: 'i' } }
+            ]
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Whether fabric stock is kept for the vendor right now.
+const isStockTracked = async (websiteMasterData, companyMasterData) => {
+    try {
+        const resolved = await resolveFeatures(websiteMasterData, companyMasterData);
+        return !resolved.result && resolved.features.fabricStock;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The orders list (active / inactive), with the usage against both limits.
+ * hasStockCuts: the order still has fabric cut from stock (only while stock
+ * is tracked) - deleting it then asks whether to return the fabric.
+ * @param {Object} query - validated listOrdersQuerySchema
+ * @returns returnResult - meta { orders, pagination, usage, stockTracked }
+ */
+const fetchOrders = async (vendorId, websiteMasterData, companyMasterData, query) => {
+    try {
+        const { page, limit, search, searchMode, status, sortBy, fromDate, toDate } = query;
+        const filter = buildListSearchFilter(search, searchMode);
+        if (fromDate || toDate) {
+            filter.orderDate = {};
+            if (fromDate) filter.orderDate.$gte = fromDate;
+            if (toDate) filter.orderDate.$lte = toDate;
+        }
+
+        const [listResult, usageResult, stockTracked] = await Promise.all([
+            common.getDocuments(Order, vendorId, filter, {
+                status: status === 'all' ? LIVE_STATUSES : status,
+                sort: LIST_SORTS[sortBy] || LIST_SORTS.newest,
+                select: LIST_PROJECTION,
+                page,
+                limit
+            }),
+            fetchUsage(vendorId, companyMasterData),
+            isStockTracked(websiteMasterData, companyMasterData)
+        ]);
+        if (!listResult.isSuccess) return listResult;
+
+        const { documents, total } = listResult.meta;
+        const withCuts = stockTracked
+            ? await fabricStockService.fetchOrdersWithCuts(vendorId, documents.map((order) => order._id))
+            : new Set();
+        return common.returnResult(true, 200, 'Orders fetched successfully', {
+            orders: documents.map((order) => ({ ...order, hasStockCuts: withCuts.has(String(order._id)) })),
+            pagination: {
+                total,
+                page: listResult.meta.page,
+                limit: listResult.meta.limit,
+                totalPages: Math.max(Math.ceil(total / listResult.meta.limit), 1)
+            },
+            usage: usageResult.meta.usage,
+            stockTracked
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+const findLiveOrder = async (vendorId, orderId, projection = null) => {
+    try {
+        return await Order.findOne({ _id: orderId, vendorId, status: { $in: LIVE_STATUSES } }, projection).lean();
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * One order as saved, for the read-only view: who took / last changed it,
+ * and whether it still has fabric cut from stock.
+ * @returns returnResult - meta { order, createdByName, updatedByName, hasStockCuts, stockTracked }
+ */
+const fetchOrderById = async (vendorId, orderId, websiteMasterData, companyMasterData) => {
+    try {
+        const order = await findLiveOrder(vendorId, orderId, { vendorId: 0, __v: 0 });
+        if (!order) return common.returnResult(false, 404, 'Order not found.');
+        const [names, stockTracked] = await Promise.all([
+            fabricStockService.fetchUserNames(vendorId, [order.createdBy, order.updatedBy]),
+            isStockTracked(websiteMasterData, companyMasterData)
+        ]);
+        const cuts = stockTracked ? await fabricStockService.fetchOrderNetCuts(vendorId, order._id) : new Map();
+        return common.returnResult(true, 200, 'Order fetched successfully', {
+            order,
+            createdByName: names[String(order.createdBy)] ?? null,
+            updatedByName: order.updatedBy ? names[String(order.updatedBy)] ?? null : null,
+            hasStockCuts: cuts.size > 0,
+            stockTracked
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Editing
+// What the order already has stays as it was saved - its name and price at
+// the time - even when the master has since changed its price, or is no
+// longer active. Only what the edit adds comes from the masters as they are
+// now (active ones only). The order number and date never change.
+// ---------------------------------------------------------------------------
+
+const BUSY_ORDER_MESSAGE = 'This order is being changed by another request. Please try again in a moment.';
+
+// Runs fn with this order locked, so two edits / an edit and a delete never
+// change its stock at the same time.
+const withOrderLock = async (vendorId, orderId, fn) => {
+    try {
+        const result = await precedenceService.withScopeLocks(vendorId, [{ Model: Order, scope: { orderId: String(orderId) } }], fn);
+        if (!result.isSuccess && result.statusCode === 409 && result.message === BUSY_MESSAGE) {
+            return common.returnResult(false, 409, BUSY_ORDER_MESSAGE);
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Everything a saved order refers to, as saved:
+ *   clothTypes   - clothTypeId -> { _id, name, ownPrice (undefined = the
+ *                  cloth's own block is not on the order), usesSubTypes,
+ *                  subTypes: subTypeId -> { _id, name, price } }
+ *   measurements / designs.{embroidery, makkhi} / fabrics - id -> as saved
+ *   includes     - { embroidery, makkhi }: some cloth includes that kind
+ *   hasFabricLines, rollInfo (rollId -> { _id, rollNumber, rollSize }), customer
+ */
+const buildOrderSnapshot = (order) => {
+    try {
+        const snapshot = {
+            clothTypes: new Map(),
+            measurements: new Map(),
+            designs: { embroidery: new Map(), makkhi: new Map() },
+            fabrics: new Map(),
+            includes: { embroidery: false, makkhi: false },
+            hasFabricLines: false,
+            rollInfo: new Map(),
+            customer: order.customerId ? { _id: order.customerId, ...order.customer } : null
+        };
+        const addTags = (tags, catalog) => tags.forEach((tag) => catalog.set(String(tag.designId), {
+            _id: tag.designId, name: tag.name, code: tag.code, price: tag.price ?? null
+        }));
+        order.items.forEach((item) => {
+            const cloth = { _id: item.clothTypeId, name: item.clothTypeName, ownPrice: undefined, usesSubTypes: false, subTypes: new Map() };
+            if (item.includeEmbroidery) snapshot.includes.embroidery = true;
+            if (item.includeMakkhi) snapshot.includes.makkhi = true;
+            item.blocks.forEach((block) => {
+                if (block.subTypeId) {
+                    cloth.usesSubTypes = true;
+                    cloth.subTypes.set(String(block.subTypeId), { _id: block.subTypeId, name: block.subTypeName, price: block.unitPrice ?? null });
+                } else {
+                    cloth.ownPrice = block.unitPrice ?? null;
+                }
+                block.sets.forEach((set) => {
+                    set.measurements.forEach((m) => snapshot.measurements.set(String(m.measurementId), { _id: m.measurementId, name: m.name, code: m.code }));
+                    addTags(set.embroideries, snapshot.designs.embroidery);
+                    addTags(set.makkhis, snapshot.designs.makkhi);
+                    set.fabrics.forEach((line) => {
+                        snapshot.hasFabricLines = true;
+                        if (line.source === 'shop' && line.fabricId) {
+                            snapshot.fabrics.set(String(line.fabricId), {
+                                _id: line.fabricId, name: line.fabricName, code: line.fabricCode, pricePerMeter: line.pricePerMeter ?? null
+                            });
+                        }
+                        line.rolls.forEach((cut) => snapshot.rollInfo.set(String(cut.rollId), { _id: cut.rollId, rollNumber: cut.rollNumber, rollSize: cut.rollSize }));
+                    });
+                });
+            });
+            snapshot.clothTypes.set(String(item.clothTypeId), cloth);
+        });
+        return snapshot;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// What the edit may use: the vendor's features now, plus whatever the order
+// already uses (a design kind / fabrics that are no longer available stay
+// editable on it). Stock tracking is never widened - it is as it is now.
+const editFeatures = (features, snapshot) => {
+    try {
+        return {
+            ...features,
+            embroidery: features.embroidery || snapshot.includes.embroidery,
+            makkhi: features.makkhi || snapshot.includes.makkhi,
+            fabrics: features.fabrics || snapshot.hasFabricLines,
+            subTypes: features.subTypes || [...snapshot.clothTypes.values()].some((cloth) => cloth.usesSubTypes)
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The masters (active ones, loadOrderMasters) with the order's own records
+// laid over them. A cloth keeps the shape it has on the order: with sub
+// types (the active ones + its own) or without.
+const mergeSnapshot = (masters, snapshot) => {
+    try {
+        snapshot.clothTypes.forEach((cloth, key) => {
+            const live = masters.types.get(key);
+            masters.types.set(key, { _id: cloth._id, name: cloth.name, price: cloth.ownPrice !== undefined ? cloth.ownPrice : (live?.price ?? null) });
+            if (!cloth.usesSubTypes) {
+                masters.subTypesByType.set(key, new Map());
+                return;
+            }
+            const merged = new Map(masters.subTypesByType.get(key) || []);
+            cloth.subTypes.forEach((subType, id) => merged.set(id, subType));
+            masters.subTypesByType.set(key, merged);
+        });
+        snapshot.measurements.forEach((measurement, key) => masters.measurements.set(key, measurement));
+        snapshot.designs.embroidery.forEach((design, key) => masters.designs.embroidery.set(key, design));
+        snapshot.designs.makkhi.forEach((design, key) => masters.designs.makkhi.set(key, design));
+        snapshot.fabrics.forEach((fabric, key) => masters.fabrics.set(key, fabric));
+        return masters;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// A list from the form data with the order's records laid over it (as
+// saved) and the ones no longer active added at the end.
+const mergeList = (list, snapshotMap, extra) => {
+    try {
+        const listed = new Set();
+        const merged = list.map((item) => {
+            const key = String(item._id);
+            listed.add(key);
+            const saved = snapshotMap.get(key);
+            return saved ? { ...item, ...saved } : item;
+        });
+        snapshotMap.forEach((saved, key) => {
+            if (!listed.has(key)) merged.push({ ...extra, ...saved });
+        });
+        return merged;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// One cloth of the form data as the order has it (see mergeSnapshot).
+const clothForEdit = (type, cloth) => {
+    try {
+        const price = cloth.ownPrice !== undefined ? cloth.ownPrice : type.price;
+        if (!cloth.usesSubTypes) return { ...type, name: cloth.name, price, subTypes: [] };
+        const subTypes = mergeList(type.subTypes, cloth.subTypes, {});
+        return { ...type, name: cloth.name, price, subTypes };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The Create Order screen's data for editing this order (see mergeSnapshot).
+const formDataForEdit = (meta, snapshot, features) => {
+    try {
+        const listed = new Set();
+        const clothTypes = meta.clothTypes.map((type) => {
+            const key = String(type._id);
+            listed.add(key);
+            const cloth = snapshot.clothTypes.get(key);
+            return cloth ? clothForEdit(type, cloth) : type;
+        });
+        snapshot.clothTypes.forEach((cloth, key) => {
+            if (!listed.has(key)) clothTypes.push(clothForEdit({ _id: cloth._id, name: cloth.name, price: null, subTypes: [] }, cloth));
+        });
+        const noDesignExtras = { description: '', images: [] };
+        return {
+            ...meta,
+            clothTypes,
+            measurements: mergeList(meta.measurements, snapshot.measurements, {}),
+            embroideries: mergeList(meta.embroideries, snapshot.designs.embroidery, noDesignExtras),
+            makkhis: mergeList(meta.makkhis, snapshot.designs.makkhi, noDesignExtras),
+            fabrics: mergeList(meta.fabrics, snapshot.fabrics, { totalMeters: 0, totalRolls: 0, images: [] }),
+            features: editFeatures(features, snapshot)
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The Create Order screen's data for editing one order, plus the order.
+ * The lists hold the order's own records too (as saved, prices included),
+ * so the screen prices them exactly as the server will.
+ * @returns returnResult - meta { ...fetchOrderFormData's meta, order }
+ */
+const fetchOrderForEdit = async (vendorId, orderId, websiteMasterData, companyMasterData, companySettingsData) => {
+    try {
+        const order = await findLiveOrder(vendorId, orderId);
+        if (!order) return common.returnResult(false, 404, 'Order not found.');
+        const form = await fetchOrderFormData(vendorId, websiteMasterData, companyMasterData, companySettingsData);
+        if (!form.isSuccess) return form;
+        const snapshot = buildOrderSnapshot(order);
+        return common.returnResult(true, 200, 'Order fetched for editing', {
+            ...formDataForEdit(form.meta, snapshot, form.meta.features),
+            order
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * One fabric's rolls for an order being edited: what is free for THIS order
+ * (in stock + what it already cuts). An inactive fabric only when the order
+ * already uses it.
+ * @returns returnResult - meta { fabric, rolls }
+ */
+const fetchOrderFabricRolls = async (vendorId, orderId, fabricId, websiteMasterData, companyMasterData) => {
+    try {
+        if (!(await isStockTracked(websiteMasterData, companyMasterData))) {
+            return common.returnResult(false, 403, 'Fabric stock is not kept for your account, so there are no rolls to pick.');
+        }
+        const order = await findLiveOrder(vendorId, orderId, { 'items.blocks.sets.fabrics.fabricId': 1 });
+        if (!order) return common.returnResult(false, 404, 'Order not found.');
+        const cuts = await fabricStockService.fetchOrderNetCuts(vendorId, order._id);
+        const result = await fabricStockService.fetchRollsForOrderEdit(vendorId, fabricId, cuts, companyMasterData);
+        if (!result.isSuccess) return result;
+        if (result.meta.fabric.status !== 'A') {
+            const onOrder = order.items.some((item) => item.blocks.some((block) => block.sets.some((set) => (
+                set.fabrics.some((line) => String(line.fabricId) === String(fabricId))
+            ))));
+            if (!onOrder) return common.returnResult(false, 404, 'This fabric is no longer active.');
+        }
+        return result;
+    } catch (err) {
+        throw err;
+    }
+};
+
+const sumMeters = (metersByRoll) => {
+    try {
+        return round2([...metersByRoll.values()].reduce((sum, meters) => sum + meters, 0));
+    } catch (err) {
+        throw err;
+    }
+};
+
+const skippedNote = (meters) => {
+    try {
+        return meters > EPSILON
+            ? ` ${meters} m could not go back to stock - those rolls (or their fabric) no longer exist.`
+            : '';
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Applies planned stock steps in order (each { kind: 'cut' | 'return',
+ * fabric, changes }), then save(); if a step or the save fails, everything
+ * done is undone.
+ * @returns returnResult - save()'s, or a step's refusal
+ */
+const applyStockSteps = async (vendorId, steps, userId, order, returnNote, save) => {
+    try {
+        const undos = [];
+        for (const step of steps) {
+            const details = { orderId: order._id, orderNumber: order.orderNumber };
+            const outcome = await settle(step.kind === 'cut'
+                ? fabricStockService.cutRollsForOrder(vendorId, step.fabric, step.changes, userId, { ...details, entryDate: new Date() })
+                : fabricStockService.returnRollsForOrder(vendorId, step.fabric, step.changes, userId, { ...details, note: returnNote }));
+            if (outcome.error || !outcome.value.isSuccess) {
+                await undoCuts(undos);
+                if (outcome.error) throw outcome.error;
+                return outcome.value;
+            }
+            undos.push(outcome.value.meta.undo);
+        }
+        const saved = await settle(save());
+        if (saved.error) {
+            await undoCuts(undos);
+            throw saved.error;
+        }
+        return saved.value;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// fabricId -> { cut: rollId -> meters, back: rollId -> meters }: what the
+// edit cuts more / gives back, roll by roll. null = a roll moved between
+// fabrics (only possible with a tampered request).
+const planEditDeltas = (wantedCuts, currentCuts) => {
+    try {
+        const wanted = new Map();
+        wantedCuts.forEach(({ byRoll }, fabricKey) => byRoll.forEach((meters, rollKey) => wanted.set(rollKey, { fabricId: fabricKey, meters })));
+        const plan = new Map();
+        const entryOf = (fabricKey) => {
+            if (!plan.has(fabricKey)) plan.set(fabricKey, { cut: new Map(), back: new Map() });
+            return plan.get(fabricKey);
+        };
+        for (const rollKey of new Set([...wanted.keys(), ...currentCuts.keys()])) {
+            const want = wanted.get(rollKey);
+            const have = currentCuts.get(rollKey);
+            if (want && have && want.fabricId !== String(have.fabricId)) return null;
+            const delta = round2((want?.meters || 0) - (have?.meters || 0));
+            if (delta > EPSILON) entryOf(want.fabricId).cut.set(rollKey, delta);
+            else if (delta < -EPSILON) entryOf(String(have.fabricId)).back.set(rollKey, -delta);
+        }
+        return plan;
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Every roll the edited order lists, with its number and size: read now, or
+// as the order saved it (a roll it keeps that has since gone). null = one is
+// unknown.
+const loadRollDetails = async (vendorId, items, snapshot) => {
+    try {
+        const ids = new Set();
+        items.forEach((item) => item.blocks.forEach((block) => block.sets.forEach((set) => set.fabrics.forEach((line) => (
+            line.rolls.forEach((cut) => ids.add(String(cut.rollId)))
+        )))));
+        if (ids.size === 0) return new Map();
+        const rolls = await FabricRoll.find({ _id: { $in: [...ids] }, vendorId }, { rollNumber: 1, rollSize: 1 }).lean();
+        const byRoll = new Map(rolls.map((roll) => [String(roll._id), roll]));
+        for (const id of ids) {
+            if (!byRoll.has(id)) {
+                if (!snapshot.rollInfo.has(id)) return null;
+                byRoll.set(id, snapshot.rollInfo.get(id));
+            }
+        }
+        return byRoll;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Saves an edited order and brings its stock in line with it (while stock
+ * is tracked): rolls it now cuts more from are cut ("Used for order"), rolls
+ * it cuts less from get the meters back ("Returned from order"). Measured
+ * against what the order really has cut (its stock history). Call with the
+ * order locked.
+ */
+const saveEdit = async (vendorId, order, update, built, snapshot, stockTracked, userId) => {
+    try {
+        const filter = { _id: order._id, vendorId, status: { $in: LIVE_STATUSES } };
+        const save = () => Order.updateOne(filter, { $set: update });
+        const done = (note = '') => common.returnResult(true, 200, `Order ${order.orderNumber} updated.${note}`, {
+            order: { _id: order._id, orderNumber: order.orderNumber, totalQuantity: update.totalQuantity, totalAmount: update.totalAmount }
+        });
+        if (!stockTracked) {
+            await save();
+            return done();
+        }
+
+        const plan = planEditDeltas(built.cuts, await fabricStockService.fetchOrderNetCuts(vendorId, order._id));
+        if (!plan) return stale('Some rolls picked belong to another fabric.');
+        const run = async () => {
+            try {
+                const rollsById = await loadRollDetails(vendorId, update.items, snapshot);
+                if (!rollsById) return stale('Some rolls picked no longer exist.');
+                fillRollDetails(update.items, rollsById);
+
+                const steps = [];
+                let skipped = 0;
+                for (const [fabricKey, { cut, back }] of plan) {
+                    const live = await fabricStockService.findLiveFabric(vendorId, fabricKey);
+                    if (cut.size) {
+                        const name = built.cuts.get(fabricKey)?.fabric.name || 'this fabric';
+                        if (!live) {
+                            return common.returnResult(false, 409, `"${name}" has been deleted, so no more can be cut from it. Keep its meters as they were, or choose another fabric.`);
+                        }
+                        if (live.status !== 'A' && !snapshot.fabrics.has(fabricKey)) return stale(`The fabric "${name}" is no longer active.`);
+                        const planned = await fabricStockService.planOrderCuts(vendorId, live, cut);
+                        if (!planned.isSuccess) return planned;
+                        steps.push({ kind: 'cut', fabric: live, changes: planned.meta.changes });
+                    }
+                    if (back.size) {
+                        if (!live) {
+                            skipped += sumMeters(back);
+                            continue;
+                        }
+                        const returns = await fabricStockService.planOrderReturns(vendorId, live, back);
+                        skipped += returns.skippedMeters;
+                        if (returns.changes.length) steps.push({ kind: 'return', fabric: live, changes: returns.changes });
+                    }
+                }
+
+                const result = await applyStockSteps(vendorId, steps, userId, order, `Order ${order.orderNumber} edited`, save);
+                if (result && result.isSuccess === false) return result;
+                return done(skippedNote(round2(skipped)));
+            } catch (err) {
+                throw err;
+            }
+        };
+        if (plan.size === 0) return await run();
+        return await fabricStockService.withFabricsLock(vendorId, [...plan.keys()], run);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Saves changes to an order: everything but its number and date. Checked
+ * and priced like a new order (see the section comment for prices), and its
+ * fabric stock follows the change.
+ * @param {Object} data - validated updateOrderSchema, ids decoded
+ * @returns returnResult - meta { order: { _id, orderNumber, totalQuantity, totalAmount } }
+ */
+const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData, companyMasterData }) => {
+    try {
+        return await withOrderLock(vendorId, orderId, async () => {
+            try {
+                const order = await findLiveOrder(vendorId, orderId);
+                if (!order) return common.returnResult(false, 404, 'Order not found.');
+                const resolved = await resolveFeatures(websiteMasterData, companyMasterData);
+                if (resolved.result) return resolved.result;
+                const { features } = resolved;
+                const snapshot = buildOrderSnapshot(order);
+
+                const customer = await resolveOrderCustomer(vendorId, data.customerId, features, snapshot.customer);
+                if (customer.result) return customer.result;
+
+                const masters = mergeSnapshot(await loadOrderMasters(vendorId, data.items, features), snapshot);
+                const built = buildOrderItems(data.items, masters, editFeatures(features, snapshot));
+                if (built.result) return built.result;
+
+                const update = {
+                    customerId: customer.customer?._id ?? null,
+                    customer: {
+                        name: customer.customer?.name ?? null,
+                        billNumber: customer.customer?.billNumber ?? null,
+                        phoneNumber: customer.customer?.phoneNumber ?? null
+                    },
+                    items: built.items,
+                    totalQuantity: built.totalQuantity,
+                    totalAmount: fromCents(built.totalCents),
+                    updatedBy: userId || null
+                };
+                return await saveEdit(vendorId, order, update, built, snapshot, features.fabricStock, userId);
+            } catch (err) {
+                throw err;
+            }
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Status / delete
+// Making an order inactive never touches its stock; only deleting it can
+// give the fabric back - when the user says so.
+// ---------------------------------------------------------------------------
+
+/**
+ * Active <-> inactive.
+ * @param {'A'|'I'} nextStatus
+ */
+const changeOrderStatus = async (vendorId, orderId, nextStatus, userId) => {
+    try {
+        const now = new Date();
+        const set = nextStatus === 'A'
+            ? { status: 'A', activeMarkedBy: userId || null, activeMarkedDate: now, updatedBy: userId || null }
+            : { status: 'I', inActiveMarkedBy: userId || null, inActiveMarkedDate: now, updatedBy: userId || null };
+        const updated = await Order.findOneAndUpdate(
+            { _id: orderId, vendorId, status: nextStatus === 'A' ? 'I' : 'A' },
+            { $set: set },
+            { projection: { orderNumber: 1 }, lean: true }
+        );
+        if (!updated) {
+            const already = await Order.exists({ _id: orderId, vendorId, status: nextStatus });
+            return already
+                ? common.returnResult(false, 400, `This order is already ${nextStatus === 'A' ? 'active' : 'inactive'}.`)
+                : common.returnResult(false, 404, 'Order not found.');
+        }
+        return common.returnResult(true, 200, `Order ${updated.orderNumber} marked ${nextStatus === 'A' ? 'active' : 'inactive'}.`);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Deletes an order (soft delete; its number is never used again).
+ * returnToStock: the meters it still has cut go back on their rolls (only
+ * while stock is tracked); rolls / fabrics that no longer exist are skipped
+ * and reported.
+ */
+const deleteOrder = async (vendorId, orderId, userId, { returnToStock }, { websiteMasterData, companyMasterData }) => {
+    try {
+        return await withOrderLock(vendorId, orderId, async () => {
+            try {
+                const order = await findLiveOrder(vendorId, orderId, { orderNumber: 1 });
+                if (!order) return common.returnResult(false, 404, 'Order not found.');
+                const markDeleted = () => Order.updateOne(
+                    { _id: order._id, vendorId, status: { $in: LIVE_STATUSES } },
+                    { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() } }
+                );
+                const deleted = `Order ${order.orderNumber} deleted.`;
+
+                const cuts = returnToStock && (await isStockTracked(websiteMasterData, companyMasterData))
+                    ? await fabricStockService.fetchOrderNetCuts(vendorId, order._id)
+                    : new Map();
+                if (cuts.size === 0) {
+                    await markDeleted();
+                    return common.returnResult(true, 200, deleted);
+                }
+
+                const byFabric = new Map();
+                cuts.forEach(({ fabricId, meters }, rollKey) => {
+                    const key = String(fabricId);
+                    if (!byFabric.has(key)) byFabric.set(key, new Map());
+                    byFabric.get(key).set(rollKey, meters);
+                });
+                return await fabricStockService.withFabricsLock(vendorId, [...byFabric.keys()], async () => {
+                    try {
+                        const steps = [];
+                        let skipped = 0;
+                        let returned = 0;
+                        for (const [fabricKey, back] of byFabric) {
+                            const live = await fabricStockService.findLiveFabric(vendorId, fabricKey);
+                            if (!live) {
+                                skipped += sumMeters(back);
+                                continue;
+                            }
+                            const plan = await fabricStockService.planOrderReturns(vendorId, live, back);
+                            skipped += plan.skippedMeters;
+                            returned += sumMeters(back) - plan.skippedMeters;
+                            if (plan.changes.length) steps.push({ kind: 'return', fabric: live, changes: plan.changes });
+                        }
+                        const result = await applyStockSteps(vendorId, steps, userId, order, `Order ${order.orderNumber} deleted`, markDeleted);
+                        if (result && result.isSuccess === false) return result;
+                        const back = round2(returned) > EPSILON ? ` ${round2(returned)} m returned to stock.` : '';
+                        return common.returnResult(true, 200, `${deleted}${back}${skippedNote(round2(skipped))}`);
+                    } catch (err) {
+                        throw err;
+                    }
+                });
+            } catch (err) {
+                throw err;
+            }
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
 export default {
     fetchOrderFormData,
     fetchFabricRolls,
     createOrder,
     searchCustomers,
-    createCustomer
+    createCustomer,
+    fetchUsage,
+    fetchOrders,
+    fetchOrderById,
+    fetchOrderForEdit,
+    fetchOrderFabricRolls,
+    updateOrder,
+    changeOrderStatus,
+    deleteOrder
 };

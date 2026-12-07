@@ -7,9 +7,16 @@ export const STOCK_REASONS = Object.freeze({
     increase: Object.freeze(['purchase', 'returned']),
     decrease: Object.freeze(['usedForOrder', 'damaged', 'returnedToSupplier', 'other'])
 });
+// Reasons only the system writes (never picked by a user): meters put back
+// on the rolls an order was cut from, when the order is edited to use less
+// or deleted with "return to stock".
+export const STOCK_SYSTEM_REASONS = Object.freeze({
+    increase: Object.freeze(['returnedFromOrder'])
+});
 export const STOCK_REASON_LABELS = Object.freeze({
     purchase: 'Purchase / received',
     returned: 'Returned',
+    returnedFromOrder: 'Returned from order',
     usedForOrder: 'Used for order',
     damaged: 'Damaged',
     returnedToSupplier: 'Returned to supplier',
@@ -67,7 +74,7 @@ const fabricStockEntrySchema = new mongoose.Schema({
     },
     reason: {
         type: String,
-        enum: [...STOCK_REASONS.increase, ...STOCK_REASONS.decrease, null],
+        enum: [...STOCK_REASONS.increase, ...STOCK_SYSTEM_REASONS.increase, ...STOCK_REASONS.decrease, null],
         default: null
     },
     note: {
@@ -89,7 +96,9 @@ const fabricStockEntrySchema = new mongoose.Schema({
             message: 'An entry must change between 1 and 1000 rolls.'
         }
     },
-    // Cut for an order (reason usedForOrder): which one, as numbered then.
+    // Cut for / returned from an order (reason usedForOrder /
+    // returnedFromOrder): which one, as numbered then. An order's entries
+    // added up give what it still has cut from each roll.
     orderId: { type: mongoose.Types.ObjectId, ref: 'Order', default: null },
     orderNumber: { type: String, default: null },
     // Sum of (metersAfter - metersBefore): + in, - out.

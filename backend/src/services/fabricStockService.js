@@ -617,6 +617,149 @@ const cutRollsForOrder = async (vendorId, fabric, changes, userId, { orderId, or
 };
 
 /**
+ * What an order still has cut from each roll, from its stock entries (cuts
+ * minus returns) - the stock history is the truth, whatever the order
+ * document says (e.g. an edit made while stock was not tracked).
+ * @returns {Promise<Map<string, { rollId, fabricId, meters }>>} - rolls with
+ *   more than 0 m only
+ */
+const fetchOrderNetCuts = async (vendorId, orderId) => {
+    try {
+        const rows = await FabricStockEntry.aggregate([
+            {
+                $match: {
+                    vendorId: new mongoose.Types.ObjectId(String(vendorId)),
+                    orderId: new mongoose.Types.ObjectId(String(orderId)),
+                    status: 'A'
+                }
+            },
+            { $project: { fabricId: 1, lines: { rollId: 1, metersBefore: 1, metersAfter: 1 } } },
+            { $unwind: '$lines' },
+            {
+                $group: {
+                    _id: '$lines.rollId',
+                    fabricId: { $first: '$fabricId' },
+                    meters: { $sum: { $subtract: ['$lines.metersBefore', '$lines.metersAfter'] } }
+                }
+            }
+        ]);
+        const cuts = new Map();
+        rows.forEach((row) => {
+            const meters = round2(row.meters);
+            if (meters > EPSILON) cuts.set(String(row._id), { rollId: row._id, fabricId: row.fabricId, meters });
+        });
+        return cuts;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Which of `orderIds` still have meters cut from stock (one aggregate for a
+ * whole list page).
+ * @returns {Promise<Set<string>>}
+ */
+const fetchOrdersWithCuts = async (vendorId, orderIds) => {
+    try {
+        if (orderIds.length === 0) return new Set();
+        const rows = await FabricStockEntry.aggregate([
+            {
+                $match: {
+                    vendorId: new mongoose.Types.ObjectId(String(vendorId)),
+                    orderId: { $in: orderIds.map((id) => new mongoose.Types.ObjectId(String(id))) },
+                    status: 'A'
+                }
+            },
+            { $group: { _id: '$orderId', metersChange: { $sum: '$metersChange' } } },
+            { $match: { metersChange: { $lt: -EPSILON } } },
+            { $project: { _id: 1 } }
+        ]);
+        return new Set(rows.map((row) => String(row._id)));
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Plans putting meters back on rolls an order was cut from. A roll that no
+ * longer exists is skipped (its meters are reported, not returned); a roll
+ * never goes above its size. Call under the fabric's lock.
+ * @param {Map<string, number>} metersByRoll - rollId -> meters to put back
+ * @returns {Promise<{ changes: Array<{ roll, metersAfter }>, skippedMeters: number }>}
+ */
+const planOrderReturns = async (vendorId, fabric, metersByRoll) => {
+    try {
+        const ids = [...metersByRoll.keys()];
+        const rolls = await FabricRoll.find({ _id: { $in: ids }, vendorId, fabricId: fabric._id, status: 'A' }, ROLL_PROJECTION).lean();
+        const changes = [];
+        let returned = 0;
+        for (const roll of rolls.sort((a, b) => a.rollNumber - b.rollNumber)) {
+            const metersAfter = Math.min(round2(roll.remainingMeters + metersByRoll.get(String(roll._id))), roll.rollSize);
+            if (metersAfter - roll.remainingMeters > EPSILON) {
+                changes.push({ roll, metersAfter });
+                returned += metersAfter - roll.remainingMeters;
+            }
+        }
+        const wanted = [...metersByRoll.values()].reduce((sum, meters) => sum + meters, 0);
+        return { changes, skippedMeters: Math.max(round2(wanted - returned), 0) };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Puts planned meters (planOrderReturns) back for an order: one "Returned
+ * from order" entry per fabric. Call under the fabric's lock.
+ * @returns returnResult - meta { entry, summary, undo }
+ */
+const returnRollsForOrder = async (vendorId, fabric, changes, userId, { orderId, orderNumber, note }) => {
+    try {
+        return await applyRollChanges(vendorId, fabric, userId, {
+            type: 'increase',
+            reason: 'returnedFromOrder',
+            note,
+            entryDate: new Date(),
+            orderId,
+            orderNumber
+        }, changes);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The rolls of one fabric as an order being EDITED may cut them: every roll
+ * in stock plus the rolls this order already cuts, each with what is free
+ * for this order (its remaining meters + what this order already takes from
+ * it - that comes back if the order takes less).
+ * @param {Map<string, { meters }>} orderCuts - fetchOrderNetCuts of the order
+ * @returns returnResult - meta { fabric, rolls }
+ */
+const fetchRollsForOrderEdit = async (vendorId, fabricId, orderCuts, companyMasterData) => {
+    try {
+        const fabric = await findLiveFabric(vendorId, fabricId);
+        if (!fabric) return common.returnResult(false, 404, 'Fabric not found.');
+        const ownIds = [...orderCuts.values()]
+            .filter((cut) => String(cut.fabricId) === String(fabricId))
+            .map((cut) => cut.rollId);
+        const rolls = await FabricRoll.find(
+            { vendorId, fabricId, status: 'A', $or: [{ remainingMeters: { $gt: 0 } }, { _id: { $in: ownIds } }] },
+            ROLL_PROJECTION
+        ).sort({ rollSize: 1, rollNumber: 1 }).lean();
+        const threshold = resolveLowStockThreshold(companyMasterData);
+        return common.returnResult(true, 200, 'Rolls fetched successfully', {
+            fabric: { ...fabric, isLowStock: isLowStock(fabric.totalMeters, threshold) },
+            rolls: rolls.map((roll) => ({
+                ...roll,
+                remainingMeters: round2(roll.remainingMeters + (orderCuts.get(String(roll._id))?.meters || 0))
+            }))
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Decrease: `meters` cut from each listed roll (a whole roll = its remaining
  * meters). Never below 0. Works on any roll, also one of a size the vendor
  * no longer offers.
@@ -747,6 +890,12 @@ export default {
     withFabricsLock,
     planOrderCuts,
     cutRollsForOrder,
+    fetchOrderNetCuts,
+    fetchOrdersWithCuts,
+    planOrderReturns,
+    returnRollsForOrder,
+    fetchRollsForOrderEdit,
+    fetchUserNames,
     fetchHistory,
     fetchHistoryUsers
 };

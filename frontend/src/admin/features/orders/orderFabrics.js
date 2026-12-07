@@ -45,6 +45,21 @@ export const createFabricLine = (source = FABRIC_SOURCES.shop, pieces = '1') => 
   rolls: [],
 });
 
+/**
+ * A fabric row as a saved order has it (see the backend's order-for-edit):
+ * { source, fabricId, pieces, metersPerPiece, rolls: [{ rollId, rollNumber, rollSize, meters }] }.
+ */
+export const fabricLineFromSaved = (line) => ({
+  id: nextLineId(),
+  source: line.source,
+  fabricId: line.fabricId || '',
+  pieces: String(line.pieces),
+  metersPerPiece: line.metersPerPiece === null || line.metersPerPiece === undefined ? '' : String(line.metersPerPiece),
+  rolls: (line.rolls || []).map((roll) => ({
+    rollId: roll.rollId, rollNumber: roll.rollNumber, rollSize: roll.rollSize, meters: String(roll.meters),
+  })),
+});
+
 /** A copy of the rows for another set: same fabrics / pieces / meters, rolls picked again. */
 export const copyFabricLines = (lines) => lines.map((line) => ({ ...line, id: nextLineId(), rolls: [] }));
 

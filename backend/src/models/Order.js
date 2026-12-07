@@ -23,6 +23,9 @@ import { auditFields } from './common/auditFields.js';
 */
 
 export const ORDER_NUMBER_MAX_LENGTH = 20;
+// CompanyMaster.numberOfOrdersAllowed / numberOfOrdersAllowedInMonth when the
+// platform owner has not set them (null = unlimited is set explicitly).
+export const ORDERS_LIMIT_WHEN_MISSING = 0;
 export const FABRIC_SOURCES = Object.freeze(['shop', 'customer']);
 
 const money = { type: Number, min: 0, required: true };
@@ -140,5 +143,7 @@ const orderSchema = new mongoose.Schema({
 orderSchema.index({ vendorId: 1, orderNumber: 1 }, { unique: true });
 orderSchema.index({ vendorId: 1, status: 1, orderDate: -1 });
 orderSchema.index({ vendorId: 1, customerId: 1, orderDate: -1 });
+// Orders list sorted by amount.
+orderSchema.index({ vendorId: 1, status: 1, totalAmount: -1 });
 
 export default mongoose.model('Order', orderSchema);

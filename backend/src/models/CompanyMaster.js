@@ -434,13 +434,24 @@ const companyMasterSchema = new mongoose.Schema({
         type: Boolean
     },
     // Most orders (active + inactive) this vendor may have. null = no limit.
-    // Enforced once orders are saved.
+    // Checked when an order is taken.
     numberOfOrdersAllowed: {
         type: Number,
         min: 0,
         validate: {
             validator: (value) => value === null || value === undefined || Number.isInteger(value),
             message: 'numberOfOrdersAllowed must be a whole number.'
+        }
+    },
+    // Most orders this vendor may take in one calendar month (IST). Deleted
+    // orders still count, so deleting one never frees a place this month.
+    // null = no limit. Checked when an order is taken.
+    numberOfOrdersAllowedInMonth: {
+        type: Number,
+        min: 0,
+        validate: {
+            validator: (value) => value === null || value === undefined || Number.isInteger(value),
+            message: 'numberOfOrdersAllowedInMonth must be a whole number.'
         }
     },
     // End of Orders

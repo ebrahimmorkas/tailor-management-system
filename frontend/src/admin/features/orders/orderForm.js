@@ -43,6 +43,7 @@
 import { sanitizePriceInput, priceTextToCents, priceToCents, formatAmount } from '../../../utils/price';
 import {
   createFabricLine,
+  fabricLineFromSaved,
   setFabricCents,
   validateFabrics,
   fabricLinesPayload,
@@ -298,6 +299,48 @@ export const sectionHasErrors = (section, limits, available = ALL_DESIGNS, fabri
   const include = includedDesigns(section, available);
   if (Object.keys(section.blocks).length === 0) return true;
   return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include, fabricCatalog));
+};
+
+const savedTags = (tags = []) => tags.map((tag) => ({ id: tag.designId, quantity: String(tag.pieces) }));
+
+/** One measurement set as a saved order has it, in form state. */
+const setFromSaved = (set) => ({
+  id: nextSetId(),
+  values: Object.fromEntries((set.measurements || []).map((m) => [m.measurementId, m.value])),
+  description: set.description || '',
+  quantity: String(set.quantity),
+  embroideries: savedTags(set.embroideries),
+  makkhis: savedTags(set.makkhis),
+  fabrics: (set.fabrics || []).map(fabricLineFromSaved),
+});
+
+/**
+ * The form state of a saved order (backend order-for-edit `order`):
+ * { customer, selectedTypeIds, sections } - cloths in the order's order; a
+ * typed-over amount stays typed, the rest is worked out again.
+ */
+export const formStateFromOrder = (order) => {
+  const sections = {};
+  const selectedTypeIds = order.items.map((item) => {
+    const blocks = {};
+    const subTypeIds = [];
+    item.blocks.forEach((block) => {
+      const key = block.subTypeId || BASE_BLOCK;
+      if (block.subTypeId) subTypeIds.push(block.subTypeId);
+      blocks[key] = {
+        sets: block.sets.map(setFromSaved),
+        amount: block.amount === null || block.amount === undefined ? null : String(block.amount),
+      };
+    });
+    sections[item.clothTypeId] = {
+      includeEmbroidery: !!item.includeEmbroidery,
+      includeMakkhi: !!item.includeMakkhi,
+      subTypeIds,
+      blocks,
+    };
+    return item.clothTypeId;
+  });
+  return { customer: order.customer || null, selectedTypeIds, sections };
 };
 
 /**

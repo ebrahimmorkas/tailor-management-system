@@ -24,6 +24,8 @@ import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
 import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
 import DesignationMasterPage from './features/designationMaster/pages/DesignationMasterPage';
 import CreateOrderPage from './features/orders/pages/CreateOrderPage';
+import OrdersPage from './features/orders/pages/OrdersPage';
+import OrderDetailsPage from './features/orders/pages/OrderDetailsPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const ADMIN_BASE_PATH = '/admin';
@@ -47,14 +49,32 @@ const FullScreenSpinner = () => (
 
 // Pages with their own sub pages (/admin/<path>/<sub path>). Every other page
 // has none - a sub path there is "not found".
-// Orders: /admin/orders/new takes an order; /admin/orders opens it until the
-// orders list is built.
+// Orders:
+//   /admin/orders            the orders list
+//   /admin/orders/new        take an order
+//   /admin/orders/<id>       one order, read-only
+//   /admin/orders/<id>/edit  edit it
 const ORDERS_NEW_PATH = 'new';
-const renderSubPage = (page, subPath, onNotFound) => {
-  if (page === 'orders') {
-    if (!subPath) return <Navigate to={`${adminPageUrl('orders')}/${ORDERS_NEW_PATH}`} replace />;
-    if (subPath === ORDERS_NEW_PATH) return <CreateOrderPage />;
+const ORDERS_EDIT_SEGMENT = 'edit';
+const renderOrdersPage = (subPath, onNotFound) => {
+  const basePath = adminPageUrl('orders');
+  if (!subPath) return <OrdersPage basePath={basePath} />;
+  if (subPath === ORDERS_NEW_PATH) return <CreateOrderPage key="new" basePath={basePath} />;
+  const [id, action, ...rest] = subPath.split('/');
+  let orderId = '';
+  try {
+    orderId = decodeURIComponent(id || '');
+  } catch {
+    orderId = '';
   }
+  if (!orderId || rest.length) return <NotFoundPage onGoHome={onNotFound} />;
+  if (!action) return <OrderDetailsPage key={orderId} orderId={orderId} basePath={basePath} />;
+  if (action === ORDERS_EDIT_SEGMENT) return <CreateOrderPage key={`edit-${orderId}`} orderId={orderId} basePath={basePath} />;
+  return <NotFoundPage onGoHome={onNotFound} />;
+};
+
+const renderSubPage = (page, subPath, onNotFound) => {
+  if (page === 'orders') return renderOrdersPage(subPath, onNotFound);
   return <NotFoundPage onGoHome={onNotFound} />;
 };
 

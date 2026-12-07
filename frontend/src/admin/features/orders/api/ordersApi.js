@@ -48,3 +48,49 @@ export const getFabricRolls = (fabricId, signal) =>
  * @returns {Promise<{ _id, orderNumber, orderDate, totalQuantity, totalAmount }>}
  */
 export const createOrder = (order) => apiRequest(`${BASE}/create-order`, { method: 'POST', body: order });
+
+const toQuery = (params) => {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') query.set(key, value);
+  });
+  return query.toString();
+};
+const idPath = (id) => encodeURIComponent(id);
+
+/**
+ * The orders list.
+ * @param {Object} params - { page, limit, search, searchMode, status ('all'|'A'|'I'),
+ *   sortBy ('newest'|'oldest'|'amountHigh'|'amountLow'), fromDate, toDate (ISO, order date) }
+ * @returns {Promise<{ orders: Array<{ _id, orderNumber, orderDate, customer: { name, billNumber, phoneNumber },
+ *   totalQuantity, totalAmount, status, hasStockCuts }>, pagination,
+ *   usage: { total, month } (each { used, limit, remaining }), stockTracked, canWrite }>}
+ */
+export const getOrders = (params, signal) => apiRequest(`${BASE}/get-orders?${toQuery(params)}`, { signal });
+
+/** One order as saved, for the read-only view (names and prices of the time). */
+export const getOrder = (id, signal) => apiRequest(`${BASE}/get-order/${idPath(id)}`, { signal });
+
+/**
+ * The order screen's data for editing one order (its own records included,
+ * as saved) + the order: { ...getOrderFormData, order }.
+ */
+export const getOrderForEdit = (id, signal) => apiRequest(`${BASE}/get-order-for-edit/${idPath(id)}`, { signal });
+
+/** One fabric's rolls as free for the order being edited (what it already cuts included). */
+export const getOrderFabricRolls = (orderId, fabricId, signal) =>
+  apiRequest(`${BASE}/get-order-fabric-rolls/${idPath(orderId)}/${idPath(fabricId)}`, { signal });
+
+/** Saves an edited order (same body as createOrder, without the order number). */
+export const updateOrder = (id, order) => apiRequest(`${BASE}/update-order/${idPath(id)}`, { method: 'PUT', body: order });
+
+export const activateOrder = (id) => apiRequest(`${BASE}/activate-order/${idPath(id)}`, { method: 'PATCH' });
+
+export const deactivateOrder = (id) => apiRequest(`${BASE}/deactivate-order/${idPath(id)}`, { method: 'PATCH' });
+
+/**
+ * Deletes an order. returnToStock: the fabric it still has cut goes back on
+ * its rolls.
+ */
+export const deleteOrder = (id, { returnToStock = false } = {}) =>
+  apiRequest(`${BASE}/delete-order/${idPath(id)}?${toQuery({ returnToStock: returnToStock ? 'true' : 'false' })}`, { method: 'DELETE' });

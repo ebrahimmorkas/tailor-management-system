@@ -242,18 +242,115 @@ const orderItem = Joi.object({
     blocks: list(orderBlock, 'Sub types', ORDER_LIMITS.subTypesPerClothMax, 'subTypeId').min(1).required()
 });
 
+// What an order holds - shared by create and update.
+const orderContentKeys = {
+    customerId: encodedId('Customer').allow(null).default(null),
+    items: list(orderItem, 'Clothes', ORDER_LIMITS.clothesMax, 'clothTypeId').min(1).required()
+        .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' })
+};
+
 export const createOrderSchema = Joi.object({
     // Manual order numbers only (auto = left out); checked against the
     // vendor's settings by the service.
     orderNumber: Joi.string().trim().uppercase().max(ORDER_NUMBER_MAX_LENGTH).allow('', null).empty(['', null]).default(null)
         .label('Order number')
         .messages({ 'string.max': `{{#label}} must be at most ${ORDER_NUMBER_MAX_LENGTH} characters long.` }),
-    customerId: encodedId('Customer').allow(null).default(null),
-    items: list(orderItem, 'Clothes', ORDER_LIMITS.clothesMax, 'clothTypeId').min(1).required()
-        .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' })
+    ...orderContentKeys
+});
+
+// PUT /update-order/:id - everything but the order number and date, which
+// never change (sent anyway = refused, not silently ignored).
+export const updateOrderSchema = Joi.object({
+    ...orderContentKeys,
+    orderNumber: Joi.any().forbidden().messages({ 'any.unknown': 'The order number cannot be changed.' }),
+    orderDate: Joi.any().forbidden().messages({ 'any.unknown': 'The order date cannot be changed.' })
 });
 
 // GET /get-fabric-rolls/:id
 export const orderFabricIdParamSchema = Joi.object({
     id: encodedId('Fabric id').required()
+});
+
+// /get-order/:id, /update-order/:id, /activate-order/:id, ...
+export const orderIdParamSchema = Joi.object({
+    id: encodedId('Order id').required()
+});
+
+// GET /get-order-fabric-rolls/:id/:fabricId - rolls for editing an order.
+export const orderEditFabricRollsParamSchema = Joi.object({
+    id: encodedId('Order id').required(),
+    fabricId: encodedId('Fabric id').required()
+});
+
+// DELETE /delete-order/:id?returnToStock=true|false - "true" gives the
+// fabric back; left out = false; anything else is refused, never guessed.
+export const deleteOrderQuerySchema = Joi.object({
+    returnToStock: Joi.boolean().default(false).label('Return to stock')
+        .messages({ 'boolean.base': '{{#label}} must be true or false.' })
+});
+
+// ---------------------------------------------------------------------------
+// GET /get-orders
+// ---------------------------------------------------------------------------
+
+export const ORDER_SORT_OPTIONS = Object.freeze(['newest', 'oldest', 'amountHigh', 'amountLow']);
+export const ORDER_STATUS_FILTERS = Object.freeze(['all', 'A', 'I']);
+export const ORDER_PAGE_SIZE_DEFAULT = 10;
+export const ORDER_PAGE_SIZE_MAX = 100;
+// The longest thing searched: a customer name / bill number / order number.
+const LIST_SEARCH_MAX_LENGTH = 100;
+const PAGE_MAX = 100000;
+const EARLIEST_DATE = '2000-01-01';
+
+export const listOrdersQuerySchema = Joi.object({
+    page: Joi.number().integer().min(1).max(PAGE_MAX).default(1).label('Page')
+        .messages({
+            'number.base': '{{#label}} must be a number.',
+            'number.integer': '{{#label}} must be a whole number.',
+            'number.min': '{{#label}} must be at least 1.',
+            'number.max': `{{#label}} must be at most ${PAGE_MAX}.`
+        }),
+    limit: Joi.number().integer().min(1).max(ORDER_PAGE_SIZE_MAX).default(ORDER_PAGE_SIZE_DEFAULT).label('Page size')
+        .messages({
+            'number.base': '{{#label}} must be a number.',
+            'number.integer': '{{#label}} must be a whole number.',
+            'number.min': '{{#label}} must be at least 1.',
+            'number.max': `{{#label}} must be at most ${ORDER_PAGE_SIZE_MAX}.`
+        }),
+    // Matched against the order number, customer name, phone and bill number.
+    search: Joi.string()
+        .max(RAW_TEXT_MAX_LENGTH)
+        .allow('')
+        .custom((value, helpers) => {
+            const clean = sanitizeText(value);
+            if (clean.length > LIST_SEARCH_MAX_LENGTH) return helpers.error('string.max', { limit: LIST_SEARCH_MAX_LENGTH });
+            return clean;
+        })
+        .default('')
+        .label('Search')
+        .messages({
+            'string.base': '{{#label}} must be text.',
+            'string.max': `{{#label}} must be at most ${LIST_SEARCH_MAX_LENGTH} characters long.`
+        }),
+    searchMode: Joi.string().valid(...CUSTOMER_SEARCH_MODES).default('startsWith').label('Search mode')
+        .messages({ 'any.only': '{{#label}} must be startsWith or contains.' }),
+    status: Joi.string().valid(...ORDER_STATUS_FILTERS).default('all').label('Status')
+        .messages({ 'any.only': '{{#label}} must be one of: all, A (active), I (inactive).' }),
+    sortBy: Joi.string().valid(...ORDER_SORT_OPTIONS).default('newest').label('Sort')
+        .messages({ 'any.only': `{{#label}} must be one of: ${ORDER_SORT_OPTIONS.join(', ')}.` }),
+    // Order-date range, both inclusive.
+    fromDate: Joi.date().iso().min(EARLIEST_DATE).label('From date')
+        .messages({
+            'date.format': '{{#label}} must be a valid ISO date.',
+            'date.base': '{{#label}} must be a valid date.',
+            'date.min': '{{#label}} is too far in the past.'
+        }),
+    toDate: Joi.date().iso().min(EARLIEST_DATE)
+        .when('fromDate', { is: Joi.exist(), then: Joi.date().min(Joi.ref('fromDate')) })
+        .label('To date')
+        .messages({
+            'date.format': '{{#label}} must be a valid ISO date.',
+            'date.base': '{{#label}} must be a valid date.',
+            'date.min': '{{#label}} cannot be before From date.'
+        })
 });

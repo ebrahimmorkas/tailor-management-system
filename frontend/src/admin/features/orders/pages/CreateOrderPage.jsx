@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import * as api from '../api/ordersApi';
 import ClothSection, { ClothSectionTitle } from '../components/ClothSection';
 import { clothColorAt } from '../orderColors';
@@ -22,6 +23,7 @@ import {
   formatAmount,
   buildOrderPayload,
   setHasFabricData,
+  formStateFromOrder,
 } from '../orderForm';
 import { rollUsage, copyFabricLines } from '../orderFabrics';
 import InputField from '../../../../components/common/InputField/InputField';
@@ -36,7 +38,9 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import AccessState from '../../../../components/common/AccessState';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
+import Badge from '../../../../components/common/Badge/Badge';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
+import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const TAG_FIELDS = new Set(DESIGN_KINDS.map((design) => design.field));
 
@@ -82,10 +86,22 @@ const ORDER_NUMBER_PATTERN = /[^A-Z0-9/-]/g;
  * Cloths and their sub types share a colour; sub types are labelled as such.
  * Removing a cloth, sub type or set that has typed data asks first, and so
  * does copying over measurements already typed.
+ *
+ * Edit mode (orderId given): the same screen filled from the saved order.
+ * Everything can change except the order number and date. What the order
+ * already has keeps its saved price (the server sends those prices in the
+ * lists); only what is added takes today's master price. The rolls offered
+ * include what this order already cuts, and stock follows the change.
+ *
+ * @param {string} [props.orderId] - edit this order (encoded id); none = a new order
+ * @param {string} props.basePath - the Orders page URL (/admin/orders) - list, view and edit live under it
  */
-const CreateOrderPage = () => {
+const CreateOrderPage = ({ orderId = null, basePath }) => {
+  const isEdit = !!orderId;
+  const navigate = useNavigate();
   const access = useModuleAccess('ORDERS');
-  const canCreate = access.can('create');
+  const canCreate = access.can(isEdit ? 'edit' : 'create');
+  const canViewList = access.can('view');
   const toast = useToast();
   const toastErrors = useErrorToast();
 
@@ -103,6 +119,8 @@ const CreateOrderPage = () => {
   const [saveError, setSaveError] = useState('');
   // The last order saved here: { orderNumber, totalAmount }.
   const [lastSaved, setLastSaved] = useState(null);
+  // Edit mode: the order as loaded ({ orderNumber, orderDate, status }).
+  const [editedOrder, setEditedOrder] = useState(null);
   // fabricId -> Promise of its rolls in stock (dropped after a save attempt).
   const rollsCache = useRef(new Map());
   // What waits for "are you sure?":
@@ -127,9 +145,21 @@ const CreateOrderPage = () => {
     const controller = new AbortController();
     setLoading(true);
     setLoadError('');
-    api.getOrderFormData(controller.signal)
+    const request = isEdit ? api.getOrderForEdit(orderId, controller.signal) : api.getOrderFormData(controller.signal);
+    request
       .then((result) => {
-        setData(result);
+        if (isEdit) {
+          const { order, ...formData } = result;
+          const state = formStateFromOrder(order);
+          setEditedOrder({ orderNumber: order.orderNumber, orderDate: order.orderDate, status: order.status });
+          setCustomer(state.customer);
+          setSelectedTypeIds(state.selectedTypeIds);
+          setSections(state.sections);
+          setOpenTypeIds([]);
+          setData(formData);
+        } else {
+          setData(result);
+        }
         setLoading(false);
       })
       .catch((err) => {
@@ -138,7 +168,7 @@ const CreateOrderPage = () => {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [canCreate, access.readOnly, reloadKey]);
+  }, [canCreate, access.readOnly, reloadKey, isEdit, orderId]);
 
   const clothTypes = useMemo(() => data?.clothTypes || [], [data]);
   const typeById = useMemo(() => new Map(clothTypes.map((type) => [type._id, type])), [clothTypes]);
@@ -174,12 +204,14 @@ const CreateOrderPage = () => {
   // A fabric's rolls in stock, loaded once per fabric while picking.
   const loadRolls = useCallback((fabricId) => {
     if (!rollsCache.current.has(fabricId)) {
-      const promise = api.getFabricRolls(fabricId).then((result) => result.rolls);
+      // Editing: the rolls as free for THIS order (what it already cuts included).
+      const request = isEdit ? api.getOrderFabricRolls(orderId, fabricId) : api.getFabricRolls(fabricId);
+      const promise = request.then((result) => result.rolls);
       promise.catch(() => rollsCache.current.delete(fabricId));
       rollsCache.current.set(fabricId, promise);
     }
     return rollsCache.current.get(fabricId);
-  }, []);
+  }, [isEdit, orderId]);
 
   // Meters every other fabric row of this order takes from each roll.
   const getRollUsage = useCallback((lineId) => rollUsage(latest.current.sections, lineId), []);
@@ -416,14 +448,23 @@ const CreateOrderPage = () => {
     setSaving(true);
     setSaveError('');
     try {
-      const result = await api.createOrder(buildOrderPayload({
+      const payload = buildOrderPayload({
         orderNumber: isManualNumber ? orderNumber.trim() : null,
         customer,
         selectedTypeIds,
         sections,
         available: designsAvailable,
         fabricCatalog,
-      }));
+      });
+      if (isEdit) {
+        // The order number never changes - it is not sent.
+        const result = await api.updateOrder(orderId, { customerId: payload.customerId, items: payload.items });
+        rollsCache.current.clear();
+        toast.success(result.message || `Order ${result.orderNumber} updated.`);
+        navigate(`${basePath}/${encodeURIComponent(orderId)}`);
+        return;
+      }
+      const result = await api.createOrder(payload);
       rollsCache.current.clear();
       setLastSaved({ orderNumber: result.orderNumber, totalAmount: result.totalAmount });
       resetForm();
@@ -434,7 +475,7 @@ const CreateOrderPage = () => {
       // Stock may have changed meanwhile - read the rolls again when picking.
       rollsCache.current.clear();
       const fieldMessages = (err.errors || []).map((e) => e.message);
-      const message = err.message && err.message !== 'Validation failed' ? err.message : 'The order could not be saved.';
+      const message = err.message && err.message !== 'Validation failed' ? err.message : `The order could not be ${isEdit ? 'updated' : 'saved'}.`;
       setSaveError(fieldMessages.length ? `${message} ${fieldMessages.slice(0, 3).join(' ')}` : message);
       toastErrors({}, message);
     } finally {
@@ -486,16 +527,32 @@ const CreateOrderPage = () => {
     return (
       <AccessState
         variant="denied"
-        description="You do not have permission to take new orders. Please contact your administrator."
+        description={`You do not have permission to ${isEdit ? 'edit orders' : 'take new orders'}. Please contact your administrator.`}
         className="max-w-3xl mx-auto p-6"
       />
     );
   }
 
+  const backToList = canViewList && basePath ? (
+    <Button variant="outline" size="sm" onClick={() => navigate(isEdit ? `${basePath}/${encodeURIComponent(orderId)}` : basePath)}>
+      {isEdit ? 'Back to order' : 'All orders'}
+    </Button>
+  ) : null;
+
   const header = (
-    <div>
-      <h1 className="text-xl font-semibold text-gray-900">New order</h1>
-      <p className="text-sm text-gray-500">Choose the customer and the clothes, then enter the measurements for each.</p>
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0">
+        <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-gray-900">
+          {isEdit ? <>Edit order <span className="font-mono">{editedOrder?.orderNumber || ''}</span></> : 'New order'}
+          {isEdit && editedOrder?.status === 'I' && <Badge variant="gray" dot>Inactive</Badge>}
+        </h1>
+        <p className="text-sm text-gray-500">
+          {isEdit
+            ? `Taken on ${formatZonedDate(editedOrder?.orderDate)} · the order number and date stay as they are. What is already on the order keeps its saved price; anything added takes today's price.`
+            : 'Choose the customer and the clothes, then enter the measurements for each.'}
+        </p>
+      </div>
+      {backToList}
     </div>
   );
 
@@ -504,7 +561,7 @@ const CreateOrderPage = () => {
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
         {header}
         <Alert variant="warning" title="Orders is read-only for your account">
-          New orders cannot be taken right now. Please contact support to turn Orders on.
+          {isEdit ? 'Orders cannot be changed' : 'New orders cannot be taken'} right now. Please contact support to turn Orders on.
         </Alert>
       </div>
     );
@@ -513,7 +570,7 @@ const CreateOrderPage = () => {
   if (loading) {
     return (
       <div className="flex justify-center py-24">
-        <Spinner size="lg" label="Loading the order form" />
+        <Spinner size="lg" label={isEdit ? 'Loading the order' : 'Loading the order form'} />
       </div>
     );
   }
@@ -523,7 +580,7 @@ const CreateOrderPage = () => {
       <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-4">
         {header}
         <EmptyState
-          title="Could not load the order form"
+          title={isEdit ? 'Could not load the order' : 'Could not load the order form'}
           description={loadError || 'Something went wrong. Please try again.'}
           action={<Button onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>}
         />
@@ -608,7 +665,7 @@ const CreateOrderPage = () => {
         </Alert>
       )}
 
-      {isManualNumber && (
+      {isManualNumber && !isEdit && (
         <Panel title="Order number" description="Type this order's number (set to manual in Company Settings).">
           <div className="max-w-xs">
             <InputField
@@ -688,11 +745,11 @@ const CreateOrderPage = () => {
             </span>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
               <span className="text-gray-500">{customer ? `For ${customer.name || `Bill ${customer.billNumber}`}` : 'No customer chosen yet'}</span>
-              <Button onClick={handleSave} loading={saving} loadingText="Saving…">Save order</Button>
+              <Button onClick={handleSave} loading={saving} loadingText="Saving…">{isEdit ? 'Save changes' : 'Save order'}</Button>
             </div>
           </div>
           {saveError && (
-            <Alert variant="error" title="The order was not saved" dismissible onDismiss={() => setSaveError('')}>
+            <Alert variant="error" title={isEdit ? 'The changes were not saved' : 'The order was not saved'} dismissible onDismiss={() => setSaveError('')}>
               {saveError}
             </Alert>
           )}

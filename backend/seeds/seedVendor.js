@@ -88,7 +88,8 @@ runSeed('seedVendor', async () => {
                 isDesignationMasterFeatureOn: true,
                 numberOfDesignationAllowed: UNLIMITED,
                 isOrderFeatureOn: true,
-                numberOfOrdersAllowed: UNLIMITED
+                numberOfOrdersAllowed: UNLIMITED,
+                numberOfOrdersAllowedInMonth: UNLIMITED
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

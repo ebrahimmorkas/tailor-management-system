@@ -74,6 +74,42 @@ export const endOfDay = (dayString, timezone = DEFAULT_TIMEZONE) => {
     }
 };
 
+/**
+ * The first instant (00:00:00.000) of the day "YYYY-MM-DD" in `timezone`.
+ * The caller validates the format first.
+ */
+export const startOfDay = (dayString, timezone = DEFAULT_TIMEZONE) => {
+    try {
+        const [year, month, day] = dayString.split('-').map(Number);
+        const midnightUtc = Date.UTC(year, month - 1, day);
+        // Offset taken at the start of that day (correct across DST changes).
+        const offset = zoneOffsetMs(new Date(midnightUtc), timezone);
+        return new Date(midnightUtc - offset);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The calendar month holding `instant`, in `timezone`:
+ * { start, end } - start = 00:00 on the 1st, end = 00:00 on the 1st of the
+ * next month (exclusive), so a filter is { $gte: start, $lt: end }.
+ */
+export const monthRange = (instant = new Date(), timezone = DEFAULT_TIMEZONE) => {
+    try {
+        const [year, month] = toDayString(instant, timezone).split('-').map(Number);
+        const nextYear = month === 12 ? year + 1 : year;
+        const nextMonth = month === 12 ? 1 : month + 1;
+        const pad = (value) => String(value).padStart(2, '0');
+        return {
+            start: startOfDay(`${year}-${pad(month)}-01`, timezone),
+            end: startOfDay(`${nextYear}-${pad(nextMonth)}-01`, timezone)
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
 /** true when `expiryDate` (stored end-of-day instant) has passed. null = never expires. */
 export const isExpired = (expiryDate, now = new Date()) => {
     try {
@@ -83,4 +119,4 @@ export const isExpired = (expiryDate, now = new Date()) => {
     }
 };
 
-export default { DEFAULT_TIMEZONE, toDayString, todayString, endOfDay, isExpired };
+export default { DEFAULT_TIMEZONE, toDayString, todayString, startOfDay, endOfDay, monthRange, isExpired };

@@ -1,5 +1,6 @@
 import CompanySettings, { MODULE_DISPLAY_NAMES } from '../models/CompanySettings.js';
 import billNumberService from './billNumberService.js';
+import orderNumberService from './orderNumberService.js';
 import moduleMasterService from './moduleMasterService.js';
 import redisService from './redisService.js';
 import redisKeys from '../utils/redisKeys.js';
@@ -25,6 +26,32 @@ const fetchCompanySettingsByVendorId = async (vendorId) => {
     }
 };
 
+// Saves one kind of number settings (bill / order number; validated by
+// Joi), creating the vendor's CompanySettings document if it has none yet,
+// then drops the cached copy. @returns the saved document (that field only)
+const saveNumberSettings = async (vendorId, field, settings, userId) => {
+    try {
+        const saved = await CompanySettings.findOneAndUpdate(
+            { vendorId, status: { $ne: 'D' } },
+            {
+                $set: { [field]: settings, updatedBy: userId || null },
+                $setOnInsert: { status: 'A', createdBy: userId || null }
+            },
+            {
+                upsert: true,
+                returnDocument: 'after',
+                runValidators: true,
+                lean: true,
+                projection: { [field]: 1 }
+            }
+        );
+        await redisService.del(redisKeys.companySettings(vendorId));
+        return saved;
+    } catch (err) {
+        throw err;
+    }
+};
+
 // The bill number settings, from the already-loaded (cached) CompanySettings.
 const fetchBillNumberSettings = async (companySettingsData) => {
     try {
@@ -38,30 +65,40 @@ const fetchBillNumberSettings = async (companySettingsData) => {
     }
 };
 
-// Saves the bill number settings (validated by Joi), creating the vendor's
-// CompanySettings document if it has none yet, then drops the cached copy.
+// Saves the bill number settings.
 const updateBillNumberSettings = async (vendorId, settings, userId) => {
     try {
-        const saved = await CompanySettings.findOneAndUpdate(
-            { vendorId, status: { $ne: 'D' } },
-            {
-                $set: { billNumberSettings: settings, updatedBy: userId || null },
-                $setOnInsert: { status: 'A', createdBy: userId || null }
-            },
-            {
-                upsert: true,
-                returnDocument: 'after',
-                runValidators: true,
-                lean: true,
-                projection: { billNumberSettings: 1 }
-            }
-        );
-        await redisService.del(redisKeys.companySettings(vendorId));
-
+        const saved = await saveNumberSettings(vendorId, 'billNumberSettings', settings, userId);
         const resolved = billNumberService.resolveBillNumberSettings(saved);
         return common.returnResult(true, 200, 'Bill number settings saved successfully', {
             settings: resolved,
             preview: billNumberService.buildBillNumber(1, resolved)
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+// The order number settings, from the already-loaded (cached) CompanySettings.
+const fetchOrderNumberSettings = async (companySettingsData) => {
+    try {
+        const settings = orderNumberService.resolveOrderNumberSettings(companySettingsData);
+        return common.returnResult(true, 200, 'Order number settings fetched successfully', {
+            settings,
+            preview: orderNumberService.buildOrderNumber(1, settings)
+        });
+    } catch (err) {
+        throw err;
+    }
+};
+
+const updateOrderNumberSettings = async (vendorId, settings, userId) => {
+    try {
+        const saved = await saveNumberSettings(vendorId, 'orderNumberSettings', settings, userId);
+        const resolved = orderNumberService.resolveOrderNumberSettings(saved);
+        return common.returnResult(true, 200, 'Order number settings saved successfully', {
+            settings: resolved,
+            preview: orderNumberService.buildOrderNumber(1, resolved)
         });
     } catch (err) {
         throw err;
@@ -276,6 +313,8 @@ export default {
     fetchCompanySettingsByVendorId,
     fetchBillNumberSettings,
     updateBillNumberSettings,
+    fetchOrderNumberSettings,
+    updateOrderNumberSettings,
     resolveDisplayName,
     fetchModuleDisplayNames,
     updateModuleDisplayNames

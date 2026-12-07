@@ -26,6 +26,30 @@ const updateBillNumberSettings = async (req, res) => {
     }
 };
 
+const getOrderNumberSettings = async (req, res) => {
+    try {
+        const result = await companySettingsService.fetchOrderNumberSettings(req.companySettingsData);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: getOrderNumberSettings - Exception while fetching order number settings', { error });
+    }
+};
+
+const updateOrderNumberSettings = async (req, res) => {
+    try {
+        const result = await companySettingsService.updateOrderNumberSettings(req.vendorId, req.body, req.user._id);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('companySettingsController: updateOrderNumberSettings - Exception while saving order number settings', { error });
+    }
+};
+
 const getModuleDisplayNames = async (req, res) => {
     try {
         const result = await companySettingsService.fetchModuleDisplayNames(req.companyMasterData, req.websiteMasterData, req.companySettingsData);
@@ -83,6 +107,8 @@ export default {
     updateFabricRollSizes,
     getBillNumberSettings,
     updateBillNumberSettings,
+    getOrderNumberSettings,
+    updateOrderNumberSettings,
     getModuleDisplayNames,
     updateModuleDisplayNames
 };

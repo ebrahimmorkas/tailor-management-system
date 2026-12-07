@@ -20,6 +20,33 @@ export const DEFAULT_BILL_NUMBER_SETTINGS = Object.freeze({
     allowSpecialCharacters: false
 });
 
+// Order number settings (Orders module) - same rules as the bill number.
+export const DEFAULT_ORDER_NUMBER_SETTINGS = Object.freeze({
+    format: 'numeric',
+    generationMode: 'auto',
+    minLength: 1,
+    maxLength: 10,
+    prefix: '',
+    allowSpecialCharacters: false
+});
+
+// The settings of a vendor's numbered records (bill numbers, order numbers -
+// see services/common/sequenceNumberService.js). Changing them never
+// rewrites existing numbers - they apply to new records and edited numbers.
+const numberSettingsField = (defaults) => ({
+    // numeric = digits only; alphanumeric = A-Z and 0-9 (and - / when
+    // allowSpecialCharacters), stored upper-case.
+    format: { type: String, enum: BILL_NUMBER_FORMATS, default: defaults.format },
+    // auto = the server assigns the next free number; manual = the vendor types it.
+    generationMode: { type: String, enum: BILL_NUMBER_GENERATION_MODES, default: defaults.generationMode },
+    minLength: { type: Number, min: BILL_NUMBER_LENGTH_LOWER_BOUND, max: BILL_NUMBER_LENGTH_UPPER_BOUND, default: defaults.minLength },
+    maxLength: { type: Number, min: BILL_NUMBER_LENGTH_LOWER_BOUND, max: BILL_NUMBER_LENGTH_UPPER_BOUND, default: defaults.maxLength },
+    // Alphanumeric + auto only: put before the counter (TM -> TM0001).
+    prefix: { type: String, uppercase: true, trim: true, maxlength: BILL_PREFIX_MAX_LENGTH, default: defaults.prefix },
+    // Alphanumeric only: also allow - and / (e.g. A-102, 2025/15).
+    allowSpecialCharacters: { type: Boolean, default: defaults.allowSpecialCharacters }
+});
+
 // Module display names: what a module's records are called on the vendor's
 // screens (e.g. the "Embroidery" field of an order). One entry per module
 // that has one:
@@ -89,46 +116,11 @@ const companySettingsSchema = new mongoose.Schema({
 
     // Bill number (Customers module). Changing these never rewrites existing
     // bill numbers - the rules apply to new customers and to edited numbers.
-    billNumberSettings: {
-        // numeric = digits only; alphanumeric = A-Z and 0-9 (and - / when
-        // allowSpecialCharacters), stored upper-case.
-        format: {
-            type: String,
-            enum: BILL_NUMBER_FORMATS,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.format
-        },
-        // auto = the server assigns the next free number; manual = the vendor types it.
-        generationMode: {
-            type: String,
-            enum: BILL_NUMBER_GENERATION_MODES,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.generationMode
-        },
-        minLength: {
-            type: Number,
-            min: BILL_NUMBER_LENGTH_LOWER_BOUND,
-            max: BILL_NUMBER_LENGTH_UPPER_BOUND,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.minLength
-        },
-        maxLength: {
-            type: Number,
-            min: BILL_NUMBER_LENGTH_LOWER_BOUND,
-            max: BILL_NUMBER_LENGTH_UPPER_BOUND,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.maxLength
-        },
-        // Alphanumeric + auto only: put before the counter (TM -> TM0001).
-        prefix: {
-            type: String,
-            uppercase: true,
-            trim: true,
-            maxlength: BILL_PREFIX_MAX_LENGTH,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.prefix
-        },
-        // Alphanumeric only: also allow - and / (e.g. A-102, 2025/15).
-        allowSpecialCharacters: {
-            type: Boolean,
-            default: DEFAULT_BILL_NUMBER_SETTINGS.allowSpecialCharacters
-        }
-    },
+    billNumberSettings: numberSettingsField(DEFAULT_BILL_NUMBER_SETTINGS),
+
+    // Order number (Orders module) - the same kind of settings as the bill
+    // number. Changing them never rewrites existing order numbers.
+    orderNumberSettings: numberSettingsField(DEFAULT_ORDER_NUMBER_SETTINGS),
 
     // Module display names (see MODULE_DISPLAY_NAMES above). Will be read by
     // the Create Order module.

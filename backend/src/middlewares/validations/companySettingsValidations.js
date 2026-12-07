@@ -26,17 +26,18 @@ const lengthField = (label) => Joi.number()
         'any.required': '{{#label}} is required.'
     });
 
-// PUT /update-bill-number-settings - every field, every time.
+// The settings of a numbered record (bill number, order number) - every
+// field, every time.
 // Prefix and special characters belong to the alphanumeric format only: for
 // numeric they must be empty / false (the form clears them on switching).
-export const billNumberSettingsSchema = Joi.object({
-    format: Joi.string().valid(...BILL_NUMBER_FORMATS).required().label('Bill number type')
+const numberSettingsSchema = (noun) => Joi.object({
+    format: Joi.string().valid(...BILL_NUMBER_FORMATS).required().label(`${noun} type`)
         .messages({
             'any.only': '{{#label}} must be numeric or alphanumeric.',
             'any.required': '{{#label}} is required.',
             'string.base': '{{#label}} must be numeric or alphanumeric.'
         }),
-    generationMode: Joi.string().valid(...BILL_NUMBER_GENERATION_MODES).required().label('Bill number entry')
+    generationMode: Joi.string().valid(...BILL_NUMBER_GENERATION_MODES).required().label(`${noun} entry`)
         .messages({
             'any.only': '{{#label}} must be auto or manual.',
             'any.required': '{{#label}} is required.',
@@ -54,7 +55,7 @@ export const billNumberSettingsSchema = Joi.object({
         .pattern(/^[A-Z0-9]*$/)
         .when('format', {
             is: 'numeric',
-            then: Joi.valid('').messages({ 'any.only': '{{#label}} is only available for alphanumeric bill numbers.' })
+            then: Joi.valid('').messages({ 'any.only': `{{#label}} is only available for alphanumeric ${noun.toLowerCase()}s.` })
         })
         .custom((value, helpers) => {
             // At least one digit must still fit after the prefix.
@@ -75,11 +76,17 @@ export const billNumberSettingsSchema = Joi.object({
         .default(false)
         .when('format', {
             is: 'numeric',
-            then: Joi.valid(false).messages({ 'any.only': '{{#label}} is only available for alphanumeric bill numbers.' })
+            then: Joi.valid(false).messages({ 'any.only': `{{#label}} is only available for alphanumeric ${noun.toLowerCase()}s.` })
         })
         .label('Allow - and /')
         .messages({ 'boolean.base': '{{#label}} must be true or false.' })
 });
+
+// PUT /update-bill-number-settings
+export const billNumberSettingsSchema = numberSettingsSchema('Bill number');
+
+// PUT /update-order-number-settings
+export const orderNumberSettingsSchema = numberSettingsSchema('Order number');
 
 // Hard cap on what is even looked at, before sanitizing.
 const DISPLAY_NAME_RAW_MAX_LENGTH = 300;

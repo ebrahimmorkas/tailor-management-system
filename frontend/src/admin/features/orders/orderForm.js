@@ -26,18 +26,28 @@
 //                - designs tagged on this set; quantity = how many of the
 //                  set's pieces use it. A piece has at most one of each kind,
 //                  so a kind's quantities add up to at most the set's.
+//   fabrics:     FabricLine[] - what the pieces are cut from (orderFabrics.js);
+//                  empty when the vendor has no Fabric Master
 // }
 //
 // Pricing (all in whole cents, so decimals never drift):
 //   a block's calculated amount = its pieces x the price for one piece (the
 //     sub type's, or the cloth's for BASE_BLOCK; none set = 0)
 //     + for every INCLUDED design kind, each tag's pieces x that design's price
+//     + for every shop fabric row, its meters x the fabric's price per meter
 //   a block's amount = what was typed over it, else the calculated amount
 //   a cloth's subtotal = the sum of its blocks' amounts
 // A typed amount is kept when quantities or tags change later; the screen
 // shows the new calculated amount next to it with a reset.
 
 import { sanitizePriceInput, priceTextToCents, priceToCents, formatAmount } from '../../../utils/price';
+import {
+  createFabricLine,
+  setFabricCents,
+  validateFabrics,
+  fabricLinesPayload,
+  FABRIC_SOURCES,
+} from './orderFabrics';
 
 export { formatAmount };
 
@@ -74,40 +84,50 @@ export const includedDesigns = (section, available = ALL_DESIGNS) => ({
 /** Whether the cloth's section shows a sub type picker. */
 export const hasSubTypes = (clothType, subTypesEnabled) => subTypesEnabled && clothType.subTypes.length > 0;
 
-/** An empty measurement set. */
-export const createSet = () => ({
+/**
+ * An empty measurement set. withFabric: start with one (shop) fabric row for
+ * its piece - the vendor has Fabric Master, so every piece needs one.
+ */
+export const createSet = (withFabric = false) => ({
   id: nextSetId(),
   values: {},
   description: '',
   quantity: DEFAULT_QUANTITY,
   embroideries: [],
   makkhis: [],
+  fabrics: withFabric ? [createFabricLine(FABRIC_SOURCES.shop, DEFAULT_QUANTITY)] : [],
 });
 
 /** A block with one empty set, priced automatically. */
-export const createBlock = () => ({ sets: [createSet()], amount: null });
+export const createBlock = (withFabric = false) => ({ sets: [createSet(withFabric)], amount: null });
 
 /** A fresh section: the sub type with precedence 1 (the first) pre-selected. */
-export const createSection = (clothType, subTypesEnabled) => {
+export const createSection = (clothType, subTypesEnabled, withFabric = false) => {
   const base = { includeEmbroidery: false, includeMakkhi: false };
   if (!hasSubTypes(clothType, subTypesEnabled)) {
-    return { ...base, subTypeIds: [], blocks: { [BASE_BLOCK]: createBlock() } };
+    return { ...base, subTypeIds: [], blocks: { [BASE_BLOCK]: createBlock(withFabric) } };
   }
   const firstId = clothType.subTypes[0]._id;
-  return { ...base, subTypeIds: [firstId], blocks: { [firstId]: createBlock() } };
+  return { ...base, subTypeIds: [firstId], blocks: { [firstId]: createBlock(withFabric) } };
 };
 
 /** The section with exactly these sub types: kept blocks as they were, new ones empty. */
-export const withSubTypes = (section, subTypeIds) => {
+export const withSubTypes = (section, subTypeIds, withFabric = false) => {
   const blocks = {};
   subTypeIds.forEach((id) => {
-    blocks[id] = section.blocks[id] || createBlock();
+    blocks[id] = section.blocks[id] || createBlock(withFabric);
   });
   return { ...section, subTypeIds, blocks };
 };
 
 /** Whether any measurement of the set has a value. */
 export const setHasMeasurements = (set) => Object.values(set.values).some((value) => value && value.trim());
+
+/** Whether a fabric row holds something picked / typed (a new row does not). */
+const fabricLineHasData = (line) => line.source !== FABRIC_SOURCES.shop || !!line.fabricId || line.metersPerPiece.trim() !== '' || line.rolls.length > 0;
+
+/** Whether any fabric row of the set holds something. */
+export const setHasFabricData = (set) => set.fabrics.length > 1 || set.fabrics.some(fabricLineHasData);
 
 /** Whether discarding the set would lose something the user typed or changed. */
 export const setHasData = (set) => !!set && (
@@ -116,6 +136,7 @@ export const setHasData = (set) => !!set && (
   || set.quantity.trim() !== DEFAULT_QUANTITY
   || set.embroideries.length > 0
   || set.makkhis.length > 0
+  || setHasFabricData(set)
 );
 
 /** Whether any set of the section has a tag of this kind ('embroidery' | 'makkhi'). */
@@ -183,29 +204,32 @@ export const blockUnitCents = (clothType, blockKey) => {
  *   quantity        - pieces in all its sets
  *   clothCents      - quantity x the price for one piece
  *   designCents     - the tagged designs' share
- *   calculatedCents - clothCents + designCents
+ *   fabricCents     - the shop fabrics' share (meters x price per meter)
+ *   calculatedCents - clothCents + designCents + fabricCents
  *   amountCents     - the typed amount when there is one (an invalid one
  *                     counts as 0), else calculatedCents
  *   overridden      - an amount was typed over the calculated one
  */
-export const blockSummary = (block, unitCents, include, designCatalog) => {
+export const blockSummary = (block, unitCents, include, designCatalog, fabricCatalog = null) => {
   let quantity = 0;
   let designCents = 0;
+  let fabricCents = 0;
   block.sets.forEach((set) => {
     quantity += setQuantity(set);
     designCents += setDesignCents(set, include, designCatalog);
+    fabricCents += setFabricCents(set, fabricCatalog);
   });
   const clothCents = quantity * (unitCents ?? 0);
-  const calculatedCents = clothCents + designCents;
+  const calculatedCents = clothCents + designCents + fabricCents;
   const overridden = block.amount !== null;
   const amountCents = overridden ? (priceTextToCents(block.amount) ?? 0) : calculatedCents;
-  return { quantity, clothCents, designCents, calculatedCents, amountCents, overridden };
+  return { quantity, clothCents, designCents, fabricCents, calculatedCents, amountCents, overridden };
 };
 
 /** A cloth's total quantity and subtotal (cents): the sums of its blocks. */
-export const sectionTotals = (section, clothType, include, designCatalog) => Object.entries(section.blocks)
+export const sectionTotals = (section, clothType, include, designCatalog, fabricCatalog = null) => Object.entries(section.blocks)
   .reduce((totals, [blockKey, block]) => {
-    const summary = blockSummary(block, blockUnitCents(clothType, blockKey), include, designCatalog);
+    const summary = blockSummary(block, blockUnitCents(clothType, blockKey), include, designCatalog, fabricCatalog);
     return { quantity: totals.quantity + summary.quantity, amountCents: totals.amountCents + summary.amountCents };
   }, { quantity: 0, amountCents: 0 });
 
@@ -222,10 +246,11 @@ export const validateBlockAmount = (block, limits) => {
 };
 
 /**
- * { quantity?, description?, embroideries?, makkhis? } messages for one set.
- * Tags of a kind the section does not include are not checked.
+ * { quantity?, description?, embroideries?, makkhis?, fabrics? } messages for
+ * one set (fabrics = validateFabrics' result). Tags of a kind the section
+ * does not include are not checked.
  */
-export const validateSet = (set, limits, include = NO_DESIGNS) => {
+export const validateSet = (set, limits, include = NO_DESIGNS, fabricCatalog = null) => {
   const errors = {};
   const quantity = set.quantity.trim();
   if (!quantity) errors.quantity = 'Quantity is required.';
@@ -252,18 +277,62 @@ export const validateSet = (set, limits, include = NO_DESIGNS) => {
       errors[field] = `${label} is set on ${used} piece${used === 1 ? '' : 's'}, but this measurement has only ${pieces}.`;
     }
   });
+
+  const fabrics = validateFabrics(set, pieces, limits, fabricCatalog);
+  if (fabrics.set || Object.keys(fabrics.lines).length) errors.fabrics = fabrics;
   return errors;
 };
 
 /** Whether the set has a problem to fix. */
-export const setHasErrors = (set, limits, include = NO_DESIGNS) => Object.keys(validateSet(set, limits, include)).length > 0;
+export const setHasErrors = (set, limits, include = NO_DESIGNS, fabricCatalog = null) => Object.keys(validateSet(set, limits, include, fabricCatalog)).length > 0;
 
 /** Whether the block's amount or any of its sets has a problem to fix. */
-export const blockHasErrors = (block, limits, include = NO_DESIGNS) => validateBlockAmount(block, limits) !== ''
-  || block.sets.some((set) => setHasErrors(set, limits, include));
+export const blockHasErrors = (block, limits, include = NO_DESIGNS, fabricCatalog = null) => validateBlockAmount(block, limits) !== ''
+  || block.sets.some((set) => setHasErrors(set, limits, include, fabricCatalog));
 
-/** Whether any block of the section has a problem to fix. */
-export const sectionHasErrors = (section, limits, available = ALL_DESIGNS) => {
+/**
+ * Whether the section has a problem to fix: a block with one, or (sub types
+ * shown) no sub type picked at all.
+ */
+export const sectionHasErrors = (section, limits, available = ALL_DESIGNS, fabricCatalog = null) => {
   const include = includedDesigns(section, available);
-  return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include));
+  if (Object.keys(section.blocks).length === 0) return true;
+  return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include, fabricCatalog));
 };
+
+/**
+ * The create-order body (see backend createOrderSchema): only what was
+ * picked / typed - every price is worked out again on the server.
+ * Tags of a kind that is not included (hidden) are left out.
+ */
+export const buildOrderPayload = ({ orderNumber, customer, selectedTypeIds, sections, available, fabricCatalog }) => ({
+  orderNumber: orderNumber || null,
+  customerId: customer?._id || null,
+  items: selectedTypeIds.filter((typeId) => sections[typeId]).map((typeId) => {
+    const section = sections[typeId];
+    const include = includedDesigns(section, available);
+    const blockKeys = section.subTypeIds.length ? section.subTypeIds : Object.keys(section.blocks);
+    return {
+      clothTypeId: typeId,
+      includeEmbroidery: include.embroidery,
+      includeMakkhi: include.makkhi,
+      blocks: blockKeys.filter((key) => section.blocks[key]).map((key) => {
+        const block = section.blocks[key];
+        return {
+          subTypeId: key === BASE_BLOCK ? null : key,
+          amount: block.amount === null ? null : (priceTextToCents(block.amount) ?? 0) / 100,
+          sets: block.sets.map((set) => ({
+            quantity: Number(set.quantity),
+            description: set.description.trim() || null,
+            measurements: Object.entries(set.values)
+              .filter(([, value]) => value && value.trim())
+              .map(([measurementId, value]) => ({ measurementId, value: value.trim() })),
+            embroideries: include.embroidery ? set.embroideries.map((tag) => ({ designId: tag.id, pieces: Number(tag.quantity) })) : [],
+            makkhis: include.makkhi ? set.makkhis.map((tag) => ({ designId: tag.id, pieces: Number(tag.quantity) })) : [],
+            fabrics: fabricLinesPayload(set.fabrics, fabricCatalog),
+          })),
+        };
+      }),
+    };
+  }),
+});

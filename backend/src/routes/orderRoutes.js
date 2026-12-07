@@ -8,7 +8,9 @@ import checkPermission from '../middlewares/checkPermission.js';
 import validate from '../middlewares/validate.js';
 import {
     searchOrderCustomersQuerySchema,
-    createOrderCustomerSchema
+    createOrderCustomerSchema,
+    createOrderSchema,
+    orderFabricIdParamSchema
 } from '../middlewares/validations/orderValidations.js';
 
 // Every route here belongs to the Create Order screen: logged-in owner or
@@ -37,6 +39,19 @@ const customersModule = checkModuleAssigned('CUSTOMERS');
 const router = Router();
 
 router.get('/get-order-form-data', ...createOrder, orderController.getOrderFormData);
+
+// The rolls of a fabric to cut an order's pieces from - with ORDERS
+// 'create' alone (no Fabric Stock permission needed). The service checks
+// that stock is kept for the vendor.
+router.get(
+    '/get-fabric-rolls/:id',
+    ...createOrder,
+    checkModuleAssigned('FABRIC_MASTER'),
+    validate(orderFabricIdParamSchema, 'params'),
+    orderController.getFabricRolls
+);
+
+router.post('/create-order', ...createOrder, validate(createOrderSchema, 'body'), orderController.createOrder);
 
 router.get(
     '/search-customers',

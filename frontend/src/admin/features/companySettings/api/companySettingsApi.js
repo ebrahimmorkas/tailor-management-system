@@ -41,3 +41,10 @@ export const getFabricRollSizes = (signal) => apiRequest(`${BASE}/get-fabric-rol
  */
 export const updateFabricRollSizes = (rollSizes) =>
   apiRequest(`${BASE}/update-fabric-roll-sizes`, { method: 'PUT', body: { rollSizes } });
+
+/** Order number settings: { settings, preview }. */
+export const getOrderNumberSettings = (signal) => apiRequest(`${BASE}/get-order-number-settings`, { signal });
+
+/** Saves the order number settings (every field): { settings, preview }. */
+export const updateOrderNumberSettings = (settings) =>
+  apiRequest(`${BASE}/update-order-number-settings`, { method: 'PUT', body: settings });

@@ -13,6 +13,7 @@ import ReadOnlyField from '../../../../components/common/ReadOnlyField';
 import QuantityPickerModal from '../../../../components/common/QuantityPickerModal';
 import { DeleteIcon } from '../../../../components/common/tables/actionIcons';
 import { MEASUREMENT_COLOR } from '../orderColors';
+import SetFabrics from './SetFabrics';
 import { formatPrice } from '../../../../utils/price';
 import {
   BASE_BLOCK,
@@ -90,7 +91,7 @@ const SubTypeTitle = ({ name, block, summary, color, hasErrors }) => (
 
 // The header of one measurement set: a numbered slate square, then
 // "Measurement 2 · Qty 1 · 4/10 filled · 1 embroidery".
-const SetTitle = ({ index, set, fields, include, hasErrors }) => {
+const SetTitle = ({ index, set, fields, include, fabricsOn, hasErrors }) => {
   const quantity = setQuantity(set);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
@@ -106,6 +107,7 @@ const SetTitle = ({ index, set, fields, include, hasErrors }) => {
           {summaryLine([
             `Qty ${quantity}`,
             fields.length ? `${filledCount(fields, set.values)}/${fields.length} filled` : null,
+            fabricsOn && set.fabrics.length ? plural(set.fabrics.length, 'fabric') : null,
             ...DESIGN_KINDS.map(({ kind, field, label, plural: many }) => (
               include[kind] && set[field].length ? plural(set[field].length, label.toLowerCase(), many) : null
             )),
@@ -173,9 +175,13 @@ const MeasurementSet = memo(({
   includeEmbroidery,
   includeMakkhi,
   designCatalog,
+  fabricCatalog,
   onSetValue,
   onSetField,
   onTagsChange,
+  onFabricsChange,
+  loadRolls,
+  getRollUsage,
   onCopy,
   idPrefix,
 }) => {
@@ -186,7 +192,11 @@ const MeasurementSet = memo(({
     (measurementId, value) => onSetValue(typeId, blockKey, setId, measurementId, value),
     [onSetValue, typeId, blockKey, setId]
   );
-  const errors = useMemo(() => validateSet(set, limits, include), [set, limits, include]);
+  const errors = useMemo(() => validateSet(set, limits, include, fabricCatalog), [set, limits, include, fabricCatalog]);
+  const handleFabrics = useCallback(
+    (lines) => onFabricsChange(typeId, blockKey, setId, lines),
+    [onFabricsChange, typeId, blockKey, setId]
+  );
   const quantity = setQuantity(set);
   const copyOptions = useMemo(
     () => setIds.flatMap((id, i) => (id === setId ? [] : [{ value: id, label: setLabel(i) }])),
@@ -238,6 +248,20 @@ const MeasurementSet = memo(({
           emptyText="No active measurements in Measurement Master."
         />
       </div>
+
+      {fabricCatalog.on && (
+        <SetFabrics
+          lines={set.fabrics}
+          quantity={quantity}
+          errors={errors.fabrics}
+          fabricCatalog={fabricCatalog}
+          limits={limits}
+          onChange={handleFabrics}
+          loadRolls={loadRolls}
+          getRollUsage={getRollUsage}
+          idPrefix={`${idPrefix}-fabrics`}
+        />
+      )}
 
       {shownDesigns.length > 0 && (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -299,10 +323,11 @@ const MeasurementSet = memo(({
 });
 MeasurementSet.displayName = 'MeasurementSet';
 
-// What the amount is made of: "2 × 450 + designs 300".
+// What the amount is made of: "stitching 2 × 450 + designs 300 + fabric 602.50".
 const amountBreakdown = (summary, unitCents) => {
-  const parts = [unitCents === null ? 'No price for one piece set' : `${summary.quantity} × ${formatAmount(unitCents)}`];
+  const parts = [unitCents === null ? 'No price for one piece set' : `stitching ${summary.quantity} × ${formatAmount(unitCents)}`];
   if (summary.designCents) parts.push(`designs ${formatAmount(summary.designCents)}`);
+  if (summary.fabricCents) parts.push(`fabric ${formatAmount(summary.fabricCents)}`);
   return parts.join(' + ');
 };
 
@@ -321,10 +346,14 @@ const OrderItemBlock = memo(({
   includeEmbroidery,
   includeMakkhi,
   designCatalog,
+  fabricCatalog,
   onSetValue,
   onSetField,
   onBlockAmount,
   onTagsChange,
+  onFabricsChange,
+  loadRolls,
+  getRollUsage,
   onAddSet,
   onRemoveSet,
   onCopySet,
@@ -332,7 +361,7 @@ const OrderItemBlock = memo(({
 }) => {
   const [openSetIds, setOpenSetIds] = useState([]);
   const include = useMemo(() => ({ embroidery: includeEmbroidery, makkhi: includeMakkhi }), [includeEmbroidery, includeMakkhi]);
-  const summary = blockSummary(block, unitCents, include, designCatalog);
+  const summary = blockSummary(block, unitCents, include, designCatalog, fabricCatalog);
   const amountError = validateBlockAmount(block, limits);
   const noun = isSubType ? 'sub type' : 'cloth';
   const canAdd = block.sets.length < limits.measurementSetsMax;
@@ -344,7 +373,7 @@ const OrderItemBlock = memo(({
   const setIds = useMemo(() => (setIdsKey ? setIdsKey.split('|') : []), [setIdsKey]);
 
   const handleAdd = () => {
-    const set = createSet();
+    const set = createSet(fabricCatalog.on);
     onAddSet(typeId, blockKey, set);
     setOpenSetIds((prev) => [...prev, set.id]);
   };
@@ -352,7 +381,16 @@ const OrderItemBlock = memo(({
   const items = block.sets.map((set, index) => ({
     key: set.id,
     className: `border-l-4 ${MEASUREMENT_COLOR.edge}`,
-    title: <SetTitle index={index} set={set} fields={fields} include={include} hasErrors={setHasErrors(set, limits, include)} />,
+    title: (
+      <SetTitle
+        index={index}
+        set={set}
+        fields={fields}
+        include={include}
+        fabricsOn={fabricCatalog.on}
+        hasErrors={setHasErrors(set, limits, include, fabricCatalog)}
+      />
+    ),
     actions: canRemoveSet ? (
       <Tooltip content={`Remove ${setLabel(index)}`} portal>
         <Button variant="ghost" size="xs" isIconOnly ariaLabel={`Remove ${setLabel(index)}`} onClick={() => onRemoveSet(typeId, blockKey, set.id, setLabel(index))}>
@@ -372,9 +410,13 @@ const OrderItemBlock = memo(({
         includeEmbroidery={includeEmbroidery}
         includeMakkhi={includeMakkhi}
         designCatalog={designCatalog}
+        fabricCatalog={fabricCatalog}
         onSetValue={onSetValue}
         onSetField={onSetField}
         onTagsChange={onTagsChange}
+        onFabricsChange={onFabricsChange}
+        loadRolls={loadRolls}
+        getRollUsage={getRollUsage}
         onCopy={onCopySet}
         idPrefix={`${idPrefix}-${set.id}`}
       />
@@ -387,7 +429,7 @@ const OrderItemBlock = memo(({
         <ReadOnlyField id={`${idPrefix}-quantity`} label="Quantity" value={summary.quantity} hint="Sum of the measurements" />
         <ReadOnlyField
           id={`${idPrefix}-unit-price`}
-          label="Price for one piece"
+          label="Stitching price for one piece"
           value={unitCents === null ? 'Not set' : formatAmount(unitCents)}
           hint={unitCents === null ? 'Set it in Types of Clothes' : 'From Types of Clothes'}
         />
@@ -462,6 +504,10 @@ OrderItemBlock.displayName = 'OrderItemBlock';
  * @param {boolean} props.embroideryAvailable - Embroidery Master assigned to the vendor
  * @param {boolean} props.makkhiAvailable - Makkhi Master assigned to the vendor
  * @param {{ embroidery: { items, byId }, makkhi: { items, byId } }} props.designCatalog
+ * @param {{ on, stockTracked, items, byId }} props.fabricCatalog - fabrics (orderFabrics.js)
+ * @param {Function} props.onFabricsChange - (typeId, blockKey, setId, lines) => void
+ * @param {(fabricId) => Promise<Array>} props.loadRolls - a fabric's rolls in stock
+ * @param {(lineId) => Map<string, number>} props.getRollUsage - meters other fabric rows take per roll
  * @param {Object} props.limits - from get-order-form-data
  * @param {Function} props.onSubTypesChange - (typeId, subTypeIds) => void
  * @param {Function} props.onRemoveSubType - (typeId, subTypeId) => void
@@ -486,6 +532,7 @@ const ClothSection = ({
   embroideryAvailable,
   makkhiAvailable,
   designCatalog,
+  fabricCatalog,
   limits,
   onSubTypesChange,
   onRemoveSubType,
@@ -494,6 +541,9 @@ const ClothSection = ({
   onSetField,
   onBlockAmount,
   onTagsChange,
+  onFabricsChange,
+  loadRolls,
+  getRollUsage,
   onAddSet,
   onRemoveSet,
   onCopySet,
@@ -532,10 +582,14 @@ const ClothSection = ({
     includeEmbroidery: include.embroidery,
     includeMakkhi: include.makkhi,
     designCatalog,
+    fabricCatalog,
     onSetValue,
     onSetField,
     onBlockAmount,
     onTagsChange,
+    onFabricsChange,
+    loadRolls,
+    getRollUsage,
     onAddSet,
     onRemoveSet,
     onCopySet,
@@ -554,9 +608,9 @@ const ClothSection = ({
           <SubTypeTitle
             name={name}
             block={block}
-            summary={blockSummary(block, blockUnitCents(clothType, subTypeId), include, designCatalog)}
+            summary={blockSummary(block, blockUnitCents(clothType, subTypeId), include, designCatalog, fabricCatalog)}
             color={color}
-            hasErrors={blockHasErrors(block, limits, include)}
+            hasErrors={blockHasErrors(block, limits, include, fabricCatalog)}
           />
         ),
         actions: (
@@ -626,7 +680,7 @@ const ClothSection = ({
 
       {showSubTypes ? (
         subTypeItems.length === 0 ? (
-          <p className="rounded-lg border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500">
+          <p className="rounded-lg border border-dashed border-amber-300 bg-amber-50/40 px-4 py-6 text-center text-sm text-amber-800">
             Select a sub type to enter its measurements and amount.
           </p>
         ) : (

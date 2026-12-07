@@ -12,7 +12,7 @@ import FieldGrid from '../../../../components/common/FieldGrid';
 import ReadOnlyField from '../../../../components/common/ReadOnlyField';
 import QuantityPickerModal from '../../../../components/common/QuantityPickerModal';
 import { DeleteIcon } from '../../../../components/common/tables/actionIcons';
-import { MEASUREMENT_COLOR } from '../orderColors';
+import { MEASUREMENT_COLOR, PART_COLORS } from '../orderColors';
 import SetFabrics from './SetFabrics';
 import { formatPrice } from '../../../../utils/price';
 import {
@@ -35,7 +35,7 @@ const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? wor
 const setLabel = (index) => `Measurement ${index + 1}`;
 const summaryLine = (parts) => parts.filter(Boolean).join(' · ');
 const filledCount = (fields, values) => fields.reduce((count, field) => count + (values[field.key]?.trim() ? 1 : 0), 0);
-const TAG_BADGE = Object.freeze({ embroidery: 'purple', makkhi: 'green' });
+const TAG_BADGE = Object.freeze({ embroidery: 'yellow', makkhi: 'green' });
 // The price line under each design in the picker.
 const designPriceMeta = (item) => (formatPrice(item.price) ? `Price ${formatPrice(item.price)} per piece` : 'No price set');
 
@@ -122,10 +122,11 @@ const SetTitle = ({ index, set, fields, include, fabricsOn, hasErrors }) => {
 // "x of y pieces" and the "Add ..." link that opens the picker.
 const DesignTags = ({ design, tags, catalog, pieces, error, onAdd, onRemoveTag }) => {
   const used = taggedPieces(tags);
+  const color = PART_COLORS[design.kind];
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-3">
+    <div className={`rounded-lg border border-dashed p-3 ${color.panel}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-gray-800">
+        <p className={`text-sm font-semibold ${color.title}`}>
           {design.label}
           {tags.length > 0 && <span className="font-normal text-gray-500"> · {used} of {pieces} piece{pieces === 1 ? '' : 's'}</span>}
         </p>

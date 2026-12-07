@@ -26,3 +26,22 @@ export const MEASUREMENT_COLOR = Object.freeze({
 
 /** The colour of the cloth at this 0-based place. */
 export const clothColorAt = (index) => CLOTH_COLORS[index % CLOTH_COLORS.length];
+
+// The Fabric, Embroidery and Makkhi panels inside a measurement each get
+// their own tint, so the three never look alike: Fabric sky (cool),
+// Embroidery amber (warm), Makkhi green. Embroidery and Makkhi match their
+// chips (Badge yellow / green).
+//   panel - the panel's border and background
+//   title - its heading
+//   line / lineLabel - Fabric only: each "Fabric 1, 2, ..." card inside it,
+//                      a shade deeper than the panel (its inputs stay white)
+export const PART_COLORS = Object.freeze({
+  fabric: Object.freeze({
+    panel: 'border-sky-300 bg-sky-50',
+    title: 'text-sky-900',
+    line: 'border-sky-200 bg-sky-100/70',
+    lineLabel: 'text-sky-800',
+  }),
+  embroidery: Object.freeze({ panel: 'border-amber-300 bg-amber-50', title: 'text-amber-900' }),
+  makkhi: Object.freeze({ panel: 'border-green-300 bg-green-50', title: 'text-green-900' }),
+});

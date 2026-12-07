@@ -19,6 +19,7 @@ import {
   sanitizePieces,
 } from '../orderFabrics';
 import RollPickerModal from './RollPickerModal';
+import { PART_COLORS } from '../orderColors';
 
 const SOURCE_OPTIONS = [
   { value: FABRIC_SOURCES.shop, label: 'Shop fabric' },
@@ -43,10 +44,10 @@ const FabricLineRow = ({
   const set = (patch) => onChange(line.id, patch);
 
   return (
-    <li className="rounded-lg border border-gray-200 bg-white p-3">
+    <li className={`rounded-lg border p-3 ${PART_COLORS.fabric.line}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Fabric {index + 1}</span>
+          <span className={`text-xs font-semibold uppercase tracking-wide ${PART_COLORS.fabric.lineLabel}`}>Fabric {index + 1}</span>
           <SegmentedControl
             ariaLabel={`Where fabric ${index + 1} comes from`}
             options={SOURCE_OPTIONS}
@@ -125,7 +126,7 @@ const FabricLineRow = ({
       {isShop && fabricCatalog.stockTracked && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {line.rolls.map((roll) => (
-            <span key={roll.rollId} className="rounded-md bg-gray-100 px-2 py-0.5 text-xs tabular-nums text-gray-700">
+            <span key={roll.rollId} className="rounded-md border border-sky-200 bg-white px-2 py-0.5 text-xs tabular-nums text-gray-700">
               <span className="font-mono font-semibold">#{roll.rollNumber}</span> · {formatNumber(Number(roll.meters))} m
             </span>
           ))}
@@ -198,9 +199,9 @@ const SetFabrics = ({ lines, quantity, errors, fabricCatalog, limits, onChange, 
   );
 
   return (
-    <div className="rounded-lg border border-dashed border-gray-300 bg-gray-50/50 p-3">
+    <div className={`rounded-lg border border-dashed p-3 ${PART_COLORS.fabric.panel}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-gray-800">
+        <p className={`text-sm font-semibold ${PART_COLORS.fabric.title}`}>
           Fabric
           <span className={`font-normal ${covered === quantity ? 'text-gray-500' : 'text-amber-700'}`}> · {covered} of {quantity} piece{quantity === 1 ? '' : 's'}</span>
         </p>

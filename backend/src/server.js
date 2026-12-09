@@ -5,6 +5,7 @@ import app from './app.js';
 import connectDB from './config/dbConfig.js';
 import { connectRedis, closeRedis } from './config/redisConfig.js';
 import logger from './utils/logger.js';
+import keepAliveService from './services/keepAliveService.js';
 
 const PORT = process.env.PORT || 5050;
 
@@ -33,6 +34,9 @@ if (process.env.IS_REDIS_SERVER_ON === '1') {
 const server = app.listen(PORT, () => {
     logger.logInfo(`Server running on http://localhost:${PORT}`);
 });
+
+// Stops Render's free plan from putting the server to sleep (no-op elsewhere).
+keepAliveService.startKeepAlive();
 
 // Ctrl+C / platform stop: finish in-flight requests, then close connections.
 const shutdown = async (signal) => {

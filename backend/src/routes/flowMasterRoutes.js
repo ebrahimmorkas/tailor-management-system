@@ -35,6 +35,16 @@ router.get('/get-flows', ...read, validate(listFlowsQuerySchema, 'query'), flowM
 router.get('/get-flow-usage', ...read, flowMasterController.getFlowUsage);
 router.get('/get-flow/:id', ...read, idParam, flowMasterController.getFlowById);
 
+// The works a step can be (Work Master) - for the flow form, with Flow
+// Master create / edit alone (no Work Master permission needed).
+router.get(
+    '/get-work-options',
+    ...base,
+    checkFeatureAccess(FEATURE_FLAG, 'write'),
+    checkPermission.any(MODULE, ['create', 'edit']),
+    flowMasterController.getWorkOptions
+);
+
 router.post('/create-flow', ...write('create'), precedenceNeedsReorder, validate(createFlowSchema, 'body'), flowMasterController.createFlow);
 router.put('/update-flow/:id', ...write('edit'), idParam, precedenceNeedsReorder, validate(updateFlowSchema, 'body'), flowMasterController.updateFlow);
 router.patch('/set-default-flow/:id', ...write('edit'), idParam, flowMasterController.setDefaultFlow);

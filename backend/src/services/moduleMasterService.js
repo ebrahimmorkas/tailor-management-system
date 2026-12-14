@@ -101,9 +101,13 @@ const MODULE_WRITE_FLAG = {
 const MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF = new Set(['FABRIC_STOCK']);
 
 // Modules that only make sense while other modules are open too: Fabric
-// Stock needs Fabric Master (assigned, and switched on platform-wide).
+// Stock needs Fabric Master (assigned, and switched on platform-wide); Work
+// Assignment needs Orders and Work Master; My Work needs Work Assignment.
 const MODULE_REQUIRES_MODULES = {
-    FABRIC_STOCK: ['FABRIC_MASTER']
+    FABRIC_STOCK: ['FABRIC_MASTER'],
+    // Work is given on orders, from the works of Work Master.
+    WORK_ASSIGNMENT: ['ORDERS', 'WORK_MASTER'],
+    MY_WORK: ['WORK_ASSIGNMENT']
 };
 
 const getModuleFeatureFlags = (moduleCode) => {

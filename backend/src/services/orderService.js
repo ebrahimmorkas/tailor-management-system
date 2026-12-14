@@ -11,6 +11,7 @@ import moduleMasterService from './moduleMasterService.js';
 import customerService from './customerService.js';
 import fabricStockService from './fabricStockService.js';
 import orderNumberService from './orderNumberService.js';
+import orderProgressService from './orderProgressService.js';
 import FabricRoll from '../models/FabricRoll.js';
 import precedenceService, { settle, LIVE_STATUSES, BUSY_MESSAGE } from './common/precedenceService.js';
 import { STOCK_ENTRY_ROLLS_MAX } from '../models/FabricStockEntry.js';
@@ -500,7 +501,7 @@ const buildSet = (set, masters, features, include, where, cuts) => {
         if (fabrics.error) return { result: common.returnResult(false, 400, fabrics.error) };
 
         return {
-            set: { quantity: set.quantity, description: set.description, measurements, ...tags, fabrics: fabrics.saved },
+            set: { key: set.key, quantity: set.quantity, description: set.description, measurements, ...tags, fabrics: fabrics.saved },
             designsCents,
             fabricCents: fabrics.cents
         };
@@ -764,9 +765,12 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
         const customer = await resolveOrderCustomer(vendorId, data.customerId, features);
         if (customer.result) return customer.result;
 
+        orderProgressService.assignSetKeys(data.items);
         const masters = await loadOrderMasters(vendorId, data.items, features);
         const built = buildOrderItems(data.items, masters, features);
         if (built.result) return built.result;
+        // Each cloth starts on the vendor's default flow (changed on the work screen).
+        await orderProgressService.applyItemFlows(vendorId, built.items);
 
         const orderDate = new Date();
         const nextNumber = isAuto
@@ -890,7 +894,7 @@ const checkOrderLimits = async (vendorId, companyMasterData) => {
 // ---------------------------------------------------------------------------
 
 const LIST_PROJECTION = Object.freeze({
-    orderNumber: 1, orderDate: 1, customer: 1, totalQuantity: 1, totalAmount: 1, status: 1, createdAt: 1, updatedAt: 1
+    orderNumber: 1, orderDate: 1, customer: 1, totalQuantity: 1, totalAmount: 1, status: 1, workStage: 1, deliveredQuantity: 1, createdAt: 1, updatedAt: 1
 });
 // Each served by an index starting { vendorId, status }.
 const LIST_SORTS = Object.freeze({
@@ -945,8 +949,9 @@ const isStockTracked = async (websiteMasterData, companyMasterData) => {
  */
 const fetchOrders = async (vendorId, websiteMasterData, companyMasterData, query) => {
     try {
-        const { page, limit, search, searchMode, status, sortBy, fromDate, toDate } = query;
+        const { page, limit, search, searchMode, status, sortBy, fromDate, toDate, workStage } = query;
         const filter = buildListSearchFilter(search, searchMode);
+        if (workStage && workStage !== 'all') filter.workStage = workStage;
         if (fromDate || toDate) {
             filter.orderDate = {};
             if (fromDate) filter.orderDate.$gte = fromDate;
@@ -1442,9 +1447,14 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                 const customer = await resolveOrderCustomer(vendorId, data.customerId, features, snapshot.customer);
                 if (customer.result) return customer.result;
 
+                orderProgressService.assignSetKeys(data.items, order);
                 const masters = mergeSnapshot(await loadOrderMasters(vendorId, data.items, features), snapshot);
                 const built = buildOrderItems(data.items, masters, editFeatures(features, snapshot));
                 if (built.result) return built.result;
+                await orderProgressService.applyItemFlows(vendorId, built.items, order);
+                // Work given / pieces delivered must still fit.
+                const workConflict = await orderProgressService.checkOrderEdit(vendorId, order, built.items);
+                if (workConflict) return workConflict;
 
                 const update = {
                     customerId: customer.customer?._id ?? null,
@@ -1458,7 +1468,9 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                     totalAmount: fromCents(built.totalCents),
                     updatedBy: userId || null
                 };
-                return await saveEdit(vendorId, order, update, built, snapshot, features.fabricStock, userId);
+                const saved = await saveEdit(vendorId, order, update, built, snapshot, features.fabricStock, userId);
+                if (saved?.isSuccess) await orderProgressService.syncAfterOrderEdit(vendorId, order._id);
+                return saved;
             } catch (err) {
                 throw err;
             }
@@ -1507,16 +1519,26 @@ const changeOrderStatus = async (vendorId, orderId, nextStatus, userId) => {
  * while stock is tracked); rolls / fabrics that no longer exist are skipped
  * and reported.
  */
-const deleteOrder = async (vendorId, orderId, userId, { returnToStock }, { websiteMasterData, companyMasterData }) => {
+const deleteOrder = async (vendorId, orderId, userId, { returnToStock, actorName = null }, { websiteMasterData, companyMasterData }) => {
     try {
         return await withOrderLock(vendorId, orderId, async () => {
             try {
                 const order = await findLiveOrder(vendorId, orderId, { orderNumber: 1 });
                 if (!order) return common.returnResult(false, 404, 'Order not found.');
-                const markDeleted = () => Order.updateOne(
-                    { _id: order._id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() } }
-                );
+                // Pieces still with workers must come back first.
+                const workConflict = await orderProgressService.checkOrderDelete(vendorId, order._id);
+                if (workConflict) return workConflict;
+                const markDeleted = async () => {
+                    try {
+                        await Order.updateOne(
+                            { _id: order._id, vendorId, status: { $in: LIVE_STATUSES } },
+                            { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() } }
+                        );
+                        await orderProgressService.cancelPlannedWork(vendorId, order._id, { _id: userId, name: actorName }, 'Order deleted');
+                    } catch (err) {
+                        throw err;
+                    }
+                };
                 const deleted = `Order ${order.orderNumber} deleted.`;
 
                 const cuts = returnToStock && (await isStockTracked(websiteMasterData, companyMasterData))
@@ -1567,6 +1589,8 @@ const deleteOrder = async (vendorId, orderId, userId, { returnToStock }, { websi
 };
 
 export default {
+    withOrderLock,
+    findLiveOrder,
     fetchOrderFormData,
     fetchFabricRolls,
     createOrder,

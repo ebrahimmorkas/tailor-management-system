@@ -306,6 +306,8 @@ const savedTags = (tags = []) => tags.map((tag) => ({ id: tag.designId, quantity
 /** One measurement set as a saved order has it, in form state. */
 const setFromSaved = (set) => ({
   id: nextSetId(),
+  // The saved set's stable key - sent back so work given on it stays attached.
+  savedKey: set.key || null,
   values: Object.fromEntries((set.measurements || []).map((m) => [m.measurementId, m.value])),
   description: set.description || '',
   quantity: String(set.quantity),
@@ -365,6 +367,7 @@ export const buildOrderPayload = ({ orderNumber, customer, selectedTypeIds, sect
           subTypeId: key === BASE_BLOCK ? null : key,
           amount: block.amount === null ? null : (priceTextToCents(block.amount) ?? 0) / 100,
           sets: block.sets.map((set) => ({
+            ...(set.savedKey ? { key: set.savedKey } : {}),
             quantity: Number(set.quantity),
             description: set.description.trim() || null,
             measurements: Object.entries(set.values)

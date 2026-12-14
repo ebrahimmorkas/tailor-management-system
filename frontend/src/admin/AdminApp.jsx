@@ -3,7 +3,7 @@ import { Navigate, Route, Routes, useNavigate, useParams } from 'react-router-do
 import { useAuth } from './features/login/hooks/useAuth';
 import LoginPage from './features/login/pages/LoginPage';
 import ModuleAccessProvider from './modules/context/ModuleAccessProvider';
-import { useModuleAccessState } from './modules/hooks/useModuleAccess';
+import { useModuleAccess, useModuleAccessState } from './modules/hooks/useModuleAccess';
 import NoAccessPage from './pages/NoAccessPage';
 import Spinner from '../components/common/Spinner';
 import EmptyState from '../components/common/EmptyState';
@@ -26,6 +26,10 @@ import WorkMasterPage from './features/workMaster/pages/WorkMasterPage';
 import CreateOrderPage from './features/orders/pages/CreateOrderPage';
 import OrdersPage from './features/orders/pages/OrdersPage';
 import OrderDetailsPage from './features/orders/pages/OrderDetailsPage';
+import OrderWorkPage from './features/workAssignment/pages/OrderWorkPage';
+import WorkAssignmentsPage from './features/workAssignment/pages/WorkAssignmentsPage';
+import MyWorkPage from './features/workAssignment/pages/MyWorkPage';
+import DashboardPage from './features/workAssignment/pages/DashboardPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
 const ADMIN_BASE_PATH = '/admin';
@@ -54,8 +58,10 @@ const FullScreenSpinner = () => (
 //   /admin/orders/new        take an order
 //   /admin/orders/<id>       one order, read-only
 //   /admin/orders/<id>/edit  edit it
+//   /admin/orders/<id>/work  its work and deliveries (Work Assignment)
 const ORDERS_NEW_PATH = 'new';
 const ORDERS_EDIT_SEGMENT = 'edit';
+const ORDERS_WORK_SEGMENT = 'work';
 const renderOrdersPage = (subPath, onNotFound) => {
   const basePath = adminPageUrl('orders');
   if (!subPath) return <OrdersPage basePath={basePath} />;
@@ -70,7 +76,15 @@ const renderOrdersPage = (subPath, onNotFound) => {
   if (!orderId || rest.length) return <NotFoundPage onGoHome={onNotFound} />;
   if (!action) return <OrderDetailsPage key={orderId} orderId={orderId} basePath={basePath} />;
   if (action === ORDERS_EDIT_SEGMENT) return <CreateOrderPage key={`edit-${orderId}`} orderId={orderId} basePath={basePath} />;
+  if (action === ORDERS_WORK_SEGMENT) return <OrderWorkGate key={`work-${orderId}`} orderId={orderId} basePath={basePath} />;
   return <NotFoundPage onGoHome={onNotFound} />;
+};
+
+// An order's work page needs Work Assignment (view) as well as Orders.
+const OrderWorkGate = ({ orderId, basePath }) => {
+  const access = useModuleAccess('WORK_ASSIGNMENT');
+  if (!access.can('view')) return <AccessState variant="denied" />;
+  return <OrderWorkPage orderId={orderId} basePath={basePath} />;
 };
 
 const renderSubPage = (page, subPath, onNotFound) => {
@@ -82,6 +96,12 @@ const PAGES_WITH_SUB_PAGES = new Set(['orders']);
 
 const renderPage = (page) => {
   switch (page) {
+    case 'dashboard':
+      return <DashboardPage />;
+    case 'workAssignments':
+      return <WorkAssignmentsPage ordersPath={adminPageUrl('orders')} />;
+    case 'myWork':
+      return <MyWorkPage />;
     case 'customers':
       return <CustomersPage />;
     case 'measurementMaster':

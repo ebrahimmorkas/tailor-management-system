@@ -3,7 +3,7 @@ import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
 import { encodedId } from './common/encodedIdValidations.js';
-import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES } from '../../models/Order.js';
+import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES, SET_KEY_MAX_LENGTH, ORDER_WORK_STAGE_VALUES } from '../../models/Order.js';
 
 // What one order item may hold. A sub type (or a cloth without sub types) has
 // 1..measurementSetsMax measurement sets, each with its own quantity,
@@ -200,7 +200,20 @@ const measurementValue = Joi.object({
         })
 });
 
+// A set's key as the order gave it (edit) - kept only when the order really
+// has it in that block; anything else gets a new key on the server.
+export const SET_KEY_PATTERN = /^[A-Za-z0-9_-]{8,32}$/;
+export const setKeyField = (label = 'Measurement') => Joi.string().trim().max(SET_KEY_MAX_LENGTH).pattern(SET_KEY_PATTERN).label(label)
+    .messages({
+        'string.base': '{{#label}} is invalid. Please reload the page.',
+        'string.empty': '{{#label}} is invalid. Please reload the page.',
+        'string.max': '{{#label}} is invalid. Please reload the page.',
+        'string.pattern.base': '{{#label}} is invalid. Please reload the page.',
+        'any.required': '{{#label}} is required.'
+    });
+
 const measurementSet = Joi.object({
+    key: setKeyField().allow(null).default(null),
     quantity: wholeNumber('Quantity', ORDER_LIMITS.quantityMin, ORDER_LIMITS.quantityMax).required(),
     description: Joi.string().trim().max(ORDER_LIMITS.descriptionMaxLength).allow('', null).empty(['', null]).default(null)
         .label('Description')
@@ -338,6 +351,9 @@ export const listOrdersQuerySchema = Joi.object({
         .messages({ 'any.only': '{{#label}} must be one of: all, A (active), I (inactive).' }),
     sortBy: Joi.string().valid(...ORDER_SORT_OPTIONS).default('newest').label('Sort')
         .messages({ 'any.only': `{{#label}} must be one of: ${ORDER_SORT_OPTIONS.join(', ')}.` }),
+    // Where the order is in its work (Pending, In work, Ready, Delivered).
+    workStage: Joi.string().valid('all', ...ORDER_WORK_STAGE_VALUES).default('all').label('Work stage')
+        .messages({ 'any.only': `{{#label}} must be one of: all, ${ORDER_WORK_STAGE_VALUES.join(', ')}.` }),
     // Order-date range, both inclusive.
     fromDate: Joi.date().iso().min(EARLIEST_DATE).label('From date')
         .messages({

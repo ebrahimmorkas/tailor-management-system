@@ -29,7 +29,7 @@ export const getWorks = (params, signal) => apiRequest(`${BASE}/get-works?${toQu
 
 /**
  * Who has this work - for the deactivate / delete confirmation.
- * @returns {Promise<{ workName, userCount, users: Array<{ name }> }>}
+ * @returns {Promise<{ workName, userCount, users: Array<{ name }>, flowCount, flows: Array<{ name }>, openWorkCount }>}
  */
 export const getWorkUsers = (workId, signal) =>
   apiRequest(`${BASE}/get-work-users/${id(workId)}`, { signal });

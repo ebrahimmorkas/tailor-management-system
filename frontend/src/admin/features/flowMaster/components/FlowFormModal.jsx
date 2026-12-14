@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Modal from '../../../../components/common/Modal/Modal';
 import Button from '../../../../components/common/Buttons/Button';
 import InputField from '../../../../components/common/InputField/InputField';
@@ -6,18 +6,28 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import Switch from '../../../../components/common/Switch/Switch';
 import OrderedListInput, { createOrderedListItem } from '../../../../components/common/OrderedListInput';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
+import Spinner from '../../../../components/common/Spinner/Spinner';
 import { useErrorToast } from '../../../../components/common/Toast';
+import { getWorkOptions } from '../api/flowMasterApi';
+import { workLocationLabel } from '../../workMaster/constants/workLocation';
 
 // Same limits as backend/src/models/FlowMaster.js - the backend validates again.
 export const FLOW_NAME_MAX_LENGTH = 100;
 export const FLOW_CODE_MAX_LENGTH = 20;
 export const FLOW_DESCRIPTION_MAX_LENGTH = 250;
-export const FLOW_STEP_NAME_MAX_LENGTH = 100;
 const CODE_PATTERN = /^[A-Z0-9_-]+$/;
 
 const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
 
-const toStepItems = (steps) => (steps?.length ? steps.map((step) => createOrderedListItem(step.name)) : [createOrderedListItem('')]);
+// A step is a work (its encoded id). A step saved before steps were works
+// (not linked) starts empty, showing its old name, to be picked again.
+const toStepItems = (steps) => (steps?.length
+  ? steps.map((step) => createOrderedListItem(step.linked ? step.workId : '', step.linked ? {} : { placeholder: `Pick the work for “${step.name}”` }))
+  : [createOrderedListItem('')]);
+
+const unlinkedErrors = (steps) => Object.fromEntries((steps || [])
+  .map((step, index) => [index, step.linked ? '' : `“${step.name}” is not linked to a work yet - pick it.`])
+  .filter(([, message]) => message));
 
 // { form-level field errors, step row errors } from the backend's field paths
 // ("steps", "steps.2", "steps.2.name").
@@ -34,14 +44,14 @@ const splitServerErrors = (fieldErrors = {}) => {
 
 /**
  * Create / edit a flow: name, code, optional description, its steps in
- * order (typed one per row), whether it is the default flow and its precedence
+ * order (each a Work Master work), whether it is the default flow and its precedence
  * among the flows. The backend sanitizes and validates again; this only
  * catches the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.flow - the one being edited, or null to create
  * @param {number} props.total - flows now (for the precedence hint)
  * @param {number} props.maxSteps - this vendor's most steps per flow
- * @param {(values: { name, code, description, precedence, isDefault, steps: string[] }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {(values: { name, code, description, precedence, isDefault, steps: string[] (work ids) }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {boolean} [props.canSetPrecedence] - false = no precedence field
  * @param {Function} props.onClose
  */
@@ -55,8 +65,32 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
   const [precedence, setPrecedence] = useState(flow ? String(flow.precedence ?? '') : '');
   const [errors, setErrors] = useState({});
   const toastErrors = useErrorToast();
-  const [stepErrors, setStepErrors] = useState({});
+  const [stepErrors, setStepErrors] = useState(() => unlinkedErrors(flow?.steps));
   const [saving, setSaving] = useState(false);
+  // The works a step can be: { status: 'loading'|'ready'|'error', works, error }.
+  const [works, setWorks] = useState({ status: 'loading', works: [], error: '' });
+  const [reloadWorks, setReloadWorks] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setWorks((prev) => ({ ...prev, status: 'loading', error: '' }));
+    getWorkOptions(controller.signal)
+      .then((result) => setWorks({ status: 'ready', works: result.works || [], error: '' }))
+      .catch((err) => {
+        if (err?.name === 'AbortError') return;
+        setWorks({ status: 'error', works: [], error: err.message || 'Could not load the works.' });
+      });
+    return () => controller.abort();
+  }, [reloadWorks]);
+
+  // Active works can be picked; an inactive one only stays where it already is.
+  const keptWorkIds = useMemo(() => new Set((flow?.steps || []).filter((step) => step.linked).map((step) => step.workId)), [flow]);
+  const stepOptions = useMemo(() => works.works
+    .filter((work) => work.status === 'A' || keptWorkIds.has(work._id))
+    .map((work) => ({
+      value: work._id,
+      label: `${work.name} · ${workLocationLabel(work.workLocation)}${work.status === 'A' ? '' : ' (inactive)'}`,
+    })), [works.works, keptWorkIds]);
 
   // The default can only move TO another flow (never be switched off here),
   // and only an active flow can take it.
@@ -84,11 +118,10 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
     }
 
     const seen = new Map();
-    values.steps.forEach((stepName, index) => {
-      if (!stepName) rows[index] = 'Enter a step name or remove this step.';
-      else if (stepName.length > FLOW_STEP_NAME_MAX_LENGTH) rows[index] = `Step name must be at most ${FLOW_STEP_NAME_MAX_LENGTH} characters long.`;
-      else if (seen.has(stepName.toLowerCase())) rows[index] = `Same as step ${seen.get(stepName.toLowerCase()) + 1}.`;
-      else seen.set(stepName.toLowerCase(), index);
+    values.steps.forEach((workId, index) => {
+      if (!workId) rows[index] = 'Pick the work for this step or remove it.';
+      else if (seen.has(workId)) rows[index] = `Same work as step ${seen.get(workId) + 1}.`;
+      else seen.set(workId, index);
     });
     if (values.steps.length === 0) found.steps = 'Add at least 1 step.';
     else if (maxSteps && values.steps.length > maxSteps) found.steps = `A flow can have at most ${maxSteps} steps.`;
@@ -104,7 +137,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
       name: cleanText(name),
       code: code.trim().toUpperCase(),
       description: cleanText(description),
-      steps: steps.map((item) => cleanText(item.value)),
+      steps: steps.map((item) => item.value),
       isDefault,
     };
     const { found, rows } = validate(values);
@@ -115,7 +148,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
 
     const unchangedPrecedence = isEdit && Number(precedence) === flow.precedence;
     const sameSteps = isEdit && values.steps.length === flow.steps.length
-      && values.steps.every((stepName, i) => stepName === flow.steps[i].name);
+      && values.steps.every((workId, i) => flow.steps[i].linked && workId === flow.steps[i].workId);
     if (isEdit && unchangedPrecedence && sameSteps && values.name === flow.name && values.code === flow.code
       && values.description === (flow.description || '') && isDefault === !!flow.isDefault) {
       onClose();
@@ -155,7 +188,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
       footer={(
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" form="flow-form" loading={saving} loadingText="Saving…">
+          <Button type="submit" form="flow-form" loading={saving} loadingText="Saving…" disabled={works.status !== 'ready' || stepOptions.length === 0}>
             {isEdit ? 'Save' : 'Create flow'}
           </Button>
         </div>
@@ -218,26 +251,42 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmi
         </div>
 
         <div className="rounded-lg border border-gray-200 bg-gray-50/60 p-3 sm:p-4">
-          <OrderedListInput
-            id="flow-step"
-            label="Steps"
-            helperText="In the order the work happens. Press Enter to add the next step."
-            itemNoun="step"
-            placeholder="e.g. Cutting"
-            required
-            items={steps}
-            minItems={1}
-            maxItems={maxSteps}
-            maxLength={FLOW_STEP_NAME_MAX_LENGTH}
-            itemErrors={stepErrors}
-            error={errors.steps}
-            disabled={saving}
-            onChange={(next) => {
-              setSteps(next);
-              if (Object.keys(stepErrors).length) setStepErrors({});
-              clearError('steps');
-            }}
-          />
+          {works.status === 'loading' && (
+            <div className="flex items-center gap-2 py-4 text-sm text-gray-500"><Spinner size="sm" /> Loading works…</div>
+          )}
+          {works.status === 'error' && (
+            <div className="space-y-2 py-2">
+              <p className="text-sm text-red-600">Could not load the works: {works.error}</p>
+              <Button variant="outline" size="sm" onClick={() => setReloadWorks((n) => n + 1)}>Try again</Button>
+            </div>
+          )}
+          {works.status === 'ready' && stepOptions.length === 0 && (
+            <p className="py-2 text-sm text-amber-700">
+              You have no active works yet. Add works (Cutting, Stitching, …) in Work Master first - each step of a flow is one of them.
+            </p>
+          )}
+          {works.status === 'ready' && stepOptions.length > 0 && (
+            <OrderedListInput
+              id="flow-step"
+              label="Steps"
+              helperText="The works in the order they happen. Each work can be used once."
+              itemNoun="step"
+              placeholder="Pick a work"
+              required
+              items={steps}
+              options={stepOptions}
+              minItems={1}
+              maxItems={maxSteps}
+              itemErrors={stepErrors}
+              error={errors.steps}
+              disabled={saving}
+              onChange={(next) => {
+                setSteps(next);
+                if (Object.keys(stepErrors).length) setStepErrors({});
+                clearError('steps');
+              }}
+            />
+          )}
         </div>
 
         <Switch

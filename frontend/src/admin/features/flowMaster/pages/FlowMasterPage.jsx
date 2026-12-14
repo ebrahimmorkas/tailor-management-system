@@ -59,7 +59,12 @@ const StepsPath = ({ flow, onOpen }) => {
       {shown.map((step, index) => (
         <span key={`${index}-${step.name}`} className="inline-flex items-center gap-1">
           {index > 0 && <span className="text-gray-400" aria-hidden="true">→</span>}
-          <span className="rounded bg-gray-100 px-1.5 py-0.5 break-words">{step.name}</span>
+          <span
+            className={`rounded px-1.5 py-0.5 break-words ${step.linked && step.workStatus !== 'D' ? 'bg-gray-100' : 'bg-amber-100 text-amber-800'}`}
+            title={step.linked && step.workStatus !== 'D' ? undefined : 'Not linked to a work - edit the flow'}
+          >
+            {step.name}
+          </span>
         </span>
       ))}
       {hidden > 0 && <span className="text-xs font-medium text-blue-600">+{hidden} more</span>}

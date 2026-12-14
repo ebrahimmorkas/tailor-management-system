@@ -276,6 +276,8 @@ const formatOrderRow = (order) => {
             totalQuantity: order.totalQuantity,
             totalAmount: order.totalAmount,
             status: order.status,
+            workStage: order.workStage || 'PENDING',
+            deliveredQuantity: order.deliveredQuantity || 0,
             hasStockCuts: !!order.hasStockCuts,
             createdAt: order.createdAt,
             updatedAt: order.updatedAt
@@ -367,6 +369,7 @@ const formatOrderForEdit = (order) => {
                     // Typed over = kept as typed; else worked out again.
                     amount: block.amountOverridden ? block.amount : null,
                     sets: block.sets.map((set) => ({
+                        key: set.key || null,
                         quantity: set.quantity,
                         description: set.description,
                         measurements: set.measurements.map((m) => ({ measurementId: common.encodeId(m.measurementId), value: m.value })),
@@ -556,7 +559,9 @@ const deleteOrder = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, INVALID_ORDER_ID_MESSAGE);
         }
-        const result = await orderService.deleteOrder(req.vendorId, id, req.user._id, req.query, masterData(req));
+        const result = await orderService.deleteOrder(
+            req.vendorId, id, req.user._id, { ...req.query, actorName: req.authUser?.name || null }, masterData(req)
+        );
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }

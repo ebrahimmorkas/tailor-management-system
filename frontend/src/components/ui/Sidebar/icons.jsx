@@ -296,3 +296,21 @@ export const WorkIcon = (props) => (
     <path d="M14.7 6.3a4 4 0 00-5.4 5.1L3.75 16.95a1.75 1.75 0 002.47 2.47l5.55-5.55a4 4 0 005.1-5.4l-2.37 2.37-2.12-.53-.53-2.12 2.37-2.37z" />
   </svg>
 );
+
+// Work Assignment: a clipboard with a person - work given to people.
+export const AssignmentIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M9 4.5H7.5A1.5 1.5 0 006 6v13.5A1.5 1.5 0 007.5 21h9a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H15" />
+    <rect x="9" y="3" width="6" height="3" rx="1" />
+    <circle cx="12" cy="11.25" r="2" />
+    <path d="M8.75 17.25a3.25 3.25 0 016.5 0" />
+  </svg>
+);
+
+// My Work: a checklist.
+export const MyWorkIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M9 6.75h10.5M9 12h10.5M9 17.25h10.5" />
+    <path d="M3.75 6.5l1 1 2-2M3.75 11.75l1 1 2-2M3.75 17l1 1 2-2" />
+  </svg>
+);

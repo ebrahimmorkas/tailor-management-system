@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import InputField from '../InputField/InputField';
+import Dropdown from '../DropDown/Dropdown';
 import Button from '../Buttons/Button';
 import MoveButtons from '../MoveButtons';
 
@@ -53,6 +54,11 @@ const RemoveIcon = () => (
  * @param {boolean} [props.extraField.required] - adds a * to the placeholder
  * @param {(text: string) => string} [props.extraField.sanitize] - applied to every keystroke
  * @param {Object<number, string>} [props.extraErrors] - error of the extra box per row index
+ * @param {Array<{ value: string, label: string, disabled?: boolean }>} [props.options] - when
+ *   given, every row PICKS one of these (a searchable dropdown) instead of
+ *   typing; an option picked on another row cannot be picked again. Rows
+ *   start empty; `placeholder` shows on an empty row (or the row's own
+ *   `placeholder` property, e.g. the old text of a row to re-pick).
  */
 const OrderedListInput = ({
   id,
@@ -72,7 +78,9 @@ const OrderedListInput = ({
   numbered = true,
   extraField = null,
   extraErrors = {},
+  options = null,
 }) => {
+  const labelOf = (value) => options?.find((option) => option.value === value)?.label || value;
   // The row to focus after an add / move (by key, so it survives re-renders).
   const [focusKey, setFocusKey] = useState(null);
   const listRef = useRef(null);
@@ -114,6 +122,12 @@ const OrderedListInput = ({
     const next = [...items];
     [next[index], next[target]] = [next[target], next[index]];
     onChange(next);
+  };
+
+  // Options for one row: those picked on other rows are disabled.
+  const optionsFor = (index) => {
+    const taken = new Set(items.filter((_, i) => i !== index).map((item) => item.value).filter(Boolean));
+    return options.map((option) => (taken.has(option.value) ? { ...option, disabled: true } : option));
   };
 
   const handleKeyDown = (event, index) => {
@@ -160,21 +174,35 @@ const OrderedListInput = ({
                 )}
                 <div className={`min-w-0 flex-1 ${extraField ? 'flex flex-col gap-2 sm:flex-row sm:items-start' : ''}`}>
                   <div className="min-w-0 flex-1">
-                    <InputField
-                      id={`${id}-${index}`}
-                      name={`${id}-${index}`}
-                      value={item.value}
-                      placeholder={placeholder}
-                      maxLength={maxLength}
-                      disabled={disabled}
-                      autoComplete="off"
-                      aria-label={rowLabel}
-                      data-item-key={item.key}
-                      error={rowError}
-                      className="w-full"
-                      onChange={(e) => updateAt(index, e.target.value)}
-                      onKeyDown={(e) => handleKeyDown(e, index)}
-                    />
+                    {options ? (
+                      <Dropdown
+                        id={`${id}-${index}`}
+                        name={`${id}-${index}`}
+                        options={optionsFor(index)}
+                        value={item.value || ''}
+                        placeholder={item.placeholder || placeholder}
+                        disabled={disabled}
+                        searchable
+                        error={rowError}
+                        onChange={(value) => updateAt(index, value || '')}
+                      />
+                    ) : (
+                      <InputField
+                        id={`${id}-${index}`}
+                        name={`${id}-${index}`}
+                        value={item.value}
+                        placeholder={placeholder}
+                        maxLength={maxLength}
+                        disabled={disabled}
+                        autoComplete="off"
+                        aria-label={rowLabel}
+                        data-item-key={item.key}
+                        error={rowError}
+                        className="w-full"
+                        onChange={(e) => updateAt(index, e.target.value)}
+                        onKeyDown={(e) => handleKeyDown(e, index)}
+                      />
+                    )}
                   </div>
                   {extraField && (
                     <div className="w-full min-w-0 sm:w-32 sm:shrink-0">
@@ -203,7 +231,7 @@ const OrderedListInput = ({
                 </div>
                 <div className="mt-1.5 flex shrink-0 items-center gap-1">
                   <MoveButtons
-                    itemLabel={item.value || rowLabel}
+                    itemLabel={(item.value && labelOf(item.value)) || rowLabel}
                     isFirst={index === 0}
                     isLast={index === items.length - 1}
                     disabled={disabled}
@@ -213,7 +241,7 @@ const OrderedListInput = ({
                     type="button"
                     onClick={() => removeAt(index)}
                     disabled={disabled || atMin}
-                    aria-label={`Remove ${item.value || rowLabel}`}
+                    aria-label={`Remove ${(item.value && labelOf(item.value)) || rowLabel}`}
                     title="Remove"
                     className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >

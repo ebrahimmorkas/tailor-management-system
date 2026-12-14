@@ -8,8 +8,6 @@ import {
     FLOW_CODE_MAX_LENGTH,
     FLOW_CODE_PATTERN,
     FLOW_DESCRIPTION_MAX_LENGTH,
-    FLOW_STEP_NAME_MIN_LENGTH,
-    FLOW_STEP_NAME_MAX_LENGTH,
     FLOW_STEPS_MIN,
     FLOW_STEPS_HARD_MAX
 } from '../../models/FlowMaster.js';
@@ -91,33 +89,35 @@ const isDefault = Joi.boolean()
     .label('Default flow')
     .messages({ 'boolean.base': '{{#label}} must be true or false.' });
 
-// Same step name twice in one flow (after sanitizing, ignoring case).
-const sameStepName = (a, b) => {
-    try {
-        if (typeof a?.name !== 'string' || typeof b?.name !== 'string') return false;
-        return a.name.toLowerCase() === b.name.toLowerCase();
-    } catch (err) {
-        throw err;
-    }
-};
-
-// The steps in order: [{ name }]. At least one, no name twice (ignoring
-// case). The vendor's own maximum (CompanyMaster.numberOfStepsAllowedInFlow)
-// is checked by the service; FLOW_STEPS_HARD_MAX is the absolute ceiling.
+// The steps in order: [{ workId }] - each a Work Master work (encoded id),
+// at least one, no work twice. The vendor's own maximum
+// (CompanyMaster.numberOfStepsAllowedInFlow) and whether each work may be
+// used are checked by the service; FLOW_STEPS_HARD_MAX is the absolute
+// ceiling.
 const steps = Joi.array()
     .items(Joi.object({
-        name: sanitizedRequiredText('Step name', FLOW_STEP_NAME_MIN_LENGTH, FLOW_STEP_NAME_MAX_LENGTH, 'stepName')
-    }).messages({ 'object.base': 'Each step must have a name.' }))
+        workId: Joi.string()
+            .trim()
+            .pattern(ENCODED_ID_PATTERN)
+            .required()
+            .label('Step work')
+            .messages({
+                'string.base': 'Pick the work for this step.',
+                'string.empty': 'Pick the work for this step.',
+                'string.pattern.base': 'The work picked for this step is invalid. Pick it again.',
+                'any.required': 'Pick the work for this step.'
+            })
+    }).messages({ 'object.base': 'Each step must have a work.' }))
     .min(FLOW_STEPS_MIN)
     .max(FLOW_STEPS_HARD_MAX)
-    .unique(sameStepName)
+    .unique('workId')
     .required()
     .label('Steps')
     .messages({
         'array.base': '{{#label}} must be a list.',
         'array.min': `Add at least ${FLOW_STEPS_MIN} step.`,
         'array.max': `A flow can have at most ${FLOW_STEPS_HARD_MAX} steps.`,
-        'array.unique': 'This step is already in the flow.',
+        'array.unique': 'This work is already a step in the flow.',
         'array.sparse': '{{#label}} cannot contain empty entries.',
         'any.required': `Add at least ${FLOW_STEPS_MIN} step.`
     });
@@ -134,7 +134,7 @@ const encodedId = Joi.string()
         'any.required': '{{#label}} is required.'
     });
 
-// POST /create-flow  { name, code, description?, precedence?, isDefault?, steps: [{ name }] }
+// POST /create-flow  { name, code, description?, precedence?, isDefault?, steps: [{ workId }] }
 // (no precedence / past the end = last)
 export const createFlowSchema = Joi.object({
     name,

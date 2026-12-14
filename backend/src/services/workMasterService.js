@@ -1,5 +1,7 @@
 import WorkMaster, { DEFAULT_WORKS_ALLOWED } from '../models/WorkMaster.js';
 import User from '../models/User.js';
+import FlowMaster from '../models/FlowMaster.js';
+import WorkAssignment, { OPEN_WORK_STATUSES } from '../models/WorkAssignment.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
 import common from '../utils/common.js';
 
@@ -178,6 +180,15 @@ const usersFilter = (vendorId, workId) => {
     }
 };
 
+// Live flows that have this work as a step.
+const flowsFilter = (vendorId, workId) => {
+    try {
+        return { vendorId, 'steps.workId': workId, status: { $in: LIVE_STATUSES } };
+    } catch (err) {
+        throw err;
+    }
+};
+
 /**
  * Who has this work - shown before it is deactivated or deleted: the number
  * of users and the first few of them by name.
@@ -188,11 +199,17 @@ const fetchWorkUsers = async (vendorId, id) => {
         if (!work) return common.returnResult(false, 404, 'Work not found.');
 
         const filter = usersFilter(vendorId, work._id);
-        const [userCount, users] = await Promise.all([
+        const flowFilter = flowsFilter(vendorId, work._id);
+        const [userCount, users, flowCount, flows, openWorkCount] = await Promise.all([
             User.countDocuments(filter),
-            User.find(filter, { _id: 0, name: 1 }).sort({ name: 1 }).limit(WORK_USERS_PREVIEW_LIMIT).lean()
+            User.find(filter, { _id: 0, name: 1 }).sort({ name: 1 }).limit(WORK_USERS_PREVIEW_LIMIT).lean(),
+            FlowMaster.countDocuments(flowFilter),
+            FlowMaster.find(flowFilter, { _id: 0, name: 1 }).sort({ precedence: 1 }).limit(WORK_USERS_PREVIEW_LIMIT).lean(),
+            WorkAssignment.countDocuments({ vendorId, workId: work._id, workStatus: { $in: OPEN_WORK_STATUSES } })
         ]);
-        return common.returnResult(true, 200, 'Work users fetched successfully', { workName: work.name, userCount, users });
+        return common.returnResult(true, 200, 'Work users fetched successfully', {
+            workName: work.name, userCount, users, flowCount, flows, openWorkCount
+        });
     } catch (err) {
         throw err;
     }
@@ -283,6 +300,12 @@ const updateWork = async (vendorId, id, { name, description, workLocation, prece
                 if (precedence !== undefined) {
                     await precedenceService.moveTo(WorkMaster, scopeOf(vendorId), current, precedence, userId);
                 }
+                // Flow steps keep the work's name for search and as a fallback label.
+                await FlowMaster.updateMany(
+                    { vendorId, 'steps.workId': current._id },
+                    { $set: { 'steps.$[step].name': name } },
+                    { arrayFilters: [{ 'step.workId': current._id }], timestamps: false }
+                );
 
                 const work = await findLiveWork(vendorId, id);
                 return common.returnResult(true, 200, 'Work updated successfully', { work });
@@ -357,6 +380,18 @@ const deleteWork = async (vendorId, id, userId) => {
 
         const result = await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
+                // A work still used by a flow, or with pieces still in it, stays.
+                const [flows, openWork] = await Promise.all([
+                    FlowMaster.find(flowsFilter(vendorId, id), { _id: 0, name: 1 }).sort({ precedence: 1 }).limit(WORK_USERS_PREVIEW_LIMIT).lean(),
+                    WorkAssignment.countDocuments({ vendorId, workId: id, workStatus: { $in: OPEN_WORK_STATUSES } })
+                ]);
+                if (flows.length > 0) {
+                    return common.returnResult(false, 409, `This work is a step in ${flows.map((flow) => `"${flow.name}"`).join(', ')}. Remove it from those flows first.`);
+                }
+                if (openWork > 0) {
+                    return common.returnResult(false, 409, `${openWork} assignment(s) of this work are not finished yet. Complete or cancel them first.`);
+                }
+
                 const deleted = await WorkMaster.findOneAndUpdate(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
                     { $set: { status: 'D', deletedBy: userId || null, deletedAt: new Date() }, $unset: { nameKey: 1 } },

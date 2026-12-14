@@ -19,11 +19,17 @@ const toBody = ({ name, code, description, precedence, isDefault, steps }) => {
     code,
     description: description || '',
     isDefault: !!isDefault,
-    steps: steps.map((stepName) => ({ name: stepName })),
+    steps: steps.map((workId) => ({ workId })),
   };
   if (precedence !== '' && precedence !== undefined && precedence !== null) body.precedence = Number(precedence);
   return body;
 };
+
+/**
+ * The works a step can be (Work Master), in the vendor's order.
+ * @returns {Promise<{ works: Array<{ _id, name, workLocation, status }> }>}
+ */
+export const getWorkOptions = (signal) => apiRequest(`${BASE}/get-work-options`, { signal });
 
 /**
  * @param {Object} params - { page, limit, search, status ('all'|'A'|'I'), sortBy, fromDate, toDate (ISO) }

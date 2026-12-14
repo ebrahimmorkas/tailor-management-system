@@ -79,6 +79,22 @@ const getWorkById = async (req, res) => {
     }
 };
 
+const getWorkUsers = async (req, res) => {
+    try {
+        const id = common.tryDecodeId(req.params.id);
+        if (!id) {
+            return common.sendError(res, 400, 'Invalid work id.');
+        }
+        const result = await workMasterService.fetchWorkUsers(req.vendorId, id);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, result.meta);
+    } catch (error) {
+        logger.logException('workMasterController: getWorkUsers - Exception while fetching work users', { error });
+    }
+};
+
 const createWork = async (req, res) => {
     try {
         const result = await workMasterService.createWork(req.vendorId, req.companyMasterData, req.body, req.user._id);
@@ -160,6 +176,7 @@ export default {
     getWorks,
     getWorkUsage,
     getWorkById,
+    getWorkUsers,
     createWork,
     updateWork,
     moveWork,

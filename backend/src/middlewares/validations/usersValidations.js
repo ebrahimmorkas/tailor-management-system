@@ -15,7 +15,7 @@ import {
     USER_NAME_MAX_LENGTH,
     USER_ROLES_MAX,
     USER_EXTRA_MODULES_MAX,
-    USER_DESIGNATIONS_MAX
+    USER_WORKS_MAX
 } from '../../models/User.js';
 import { CUSTOMER_NAME_PATTERN } from '../../models/Customer.js';
 
@@ -242,19 +242,19 @@ const revokedPermissions = Joi.array()
         'array.unique': 'The same module cannot be listed twice.'
     });
 
-// Designation Master designations (encoded ids) - any number of the
-// vendor's designations, each once. Optional: missing = unchanged on update
-// (none on create); [] = none. Only accepted while Designation Master is
+// Work Master works (encoded ids) - any number of the
+// vendor's works, each once. Optional: missing = unchanged on update
+// (none on create); [] = none. Only accepted while Work Master is
 // available to the vendor (checked by the service).
-const designationIds = Joi.array()
-    .items(encodedId('Designation'))
-    .max(USER_DESIGNATIONS_MAX)
+const workIds = Joi.array()
+    .items(encodedId('Work'))
+    .max(USER_WORKS_MAX)
     .unique()
-    .label('Designations')
+    .label('Works')
     .messages({
         'array.base': '{{#label}} must be a list.',
-        'array.max': `A user can have at most ${USER_DESIGNATIONS_MAX} designations.`,
-        'array.unique': 'The same designation cannot be given twice.'
+        'array.max': `A user can have at most ${USER_WORKS_MAX} works.`,
+        'array.unique': 'The same work cannot be given twice.'
     });
 
 // POST /create-user - always created active.
@@ -266,7 +266,7 @@ export const createUserSchema = Joi.object({
     roles,
     extraModules,
     revokedPermissions,
-    designationIds
+    workIds
 });
 
 // PUT /update-user/:id - the whole user is sent (missing access lists =
@@ -281,7 +281,7 @@ export const updateUserSchema = Joi.object({
     roles,
     extraModules,
     revokedPermissions,
-    designationIds
+    workIds
 });
 
 // /:id routes
@@ -330,8 +330,8 @@ export const listUsersQuerySchema = Joi.object({
     // Only users who have this role (encoded id). Empty = any.
     roleId: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{16,128}$/).allow('').default('').label('Role')
         .messages({ 'string.pattern.base': '{{#label}} is invalid.' }),
-    // Only users who have this designation (encoded id). Empty = any.
-    designationId: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{16,128}$/).allow('').default('').label('Designation')
+    // Only users who have this work (encoded id). Empty = any.
+    workId: Joi.string().trim().pattern(/^[A-Za-z0-9_-]{16,128}$/).allow('').default('').label('Work')
         .messages({ 'string.pattern.base': '{{#label}} is invalid.', 'string.base': '{{#label}} is invalid.' }),
     sortBy: Joi.string().valid(...USER_SORT_OPTIONS).default('newest').label('Sort')
         .messages({ 'any.only': `{{#label}} must be one of: ${USER_SORT_OPTIONS.join(', ')}.` }),

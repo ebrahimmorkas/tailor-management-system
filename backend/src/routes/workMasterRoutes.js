@@ -33,13 +33,16 @@ const router = Router();
 router.get('/get-works', ...read, validate(listWorksQuerySchema, 'query'), workMasterController.getWorks);
 router.get('/get-work-usage', ...read, workMasterController.getWorkUsage);
 router.get('/get-work/:id', ...read, idParam, workMasterController.getWorkById);
+// Who has it - shown before deactivating / deleting.
+router.get('/get-work-users/:id', ...read, idParam, workMasterController.getWorkUsers);
 
 router.post('/create-work', ...write('create'), precedenceNeedsReorder, validate(createWorkSchema, 'body'), workMasterController.createWork);
 router.put('/update-work/:id', ...write('edit'), idParam, precedenceNeedsReorder, validate(updateWorkSchema, 'body'), workMasterController.updateWork);
 router.patch('/move-work/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), workMasterController.moveWork);
 router.patch('/activate-work/:id', ...write('changeStatus'), idParam, workMasterController.activateWork);
+// Users keep it (shown as inactive).
 router.patch('/deactivate-work/:id', ...write('changeStatus'), idParam, workMasterController.deactivateWork);
-// Soft delete; the works below it move up one.
+// Soft delete; the works below it move up one and it is taken off every user who had it.
 router.delete('/delete-work/:id', ...write('delete'), idParam, workMasterController.deleteWork);
 
 export default router;

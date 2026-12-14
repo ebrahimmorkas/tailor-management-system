@@ -143,14 +143,6 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
-    // Designation Master
-    // No default on purpose (set by the platform owner; missing = off).
-    // Off here = the Designation Master module is unavailable to every vendor:
-    // no read, no write, and the designation field is hidden in Users.
-    isDesignationMasterFeatureOn: {
-        type: Boolean
-    },
-
     // Orders
     // No default on purpose (set by the platform owner; missing = off).
     // Off here = the Orders module is unavailable to every vendor: no read,

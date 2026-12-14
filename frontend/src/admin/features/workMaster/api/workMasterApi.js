@@ -27,6 +27,13 @@ const toBody = ({ name, description, workLocation, precedence }) => {
  */
 export const getWorks = (params, signal) => apiRequest(`${BASE}/get-works?${toQuery(params)}`, { signal });
 
+/**
+ * Who has this work - for the deactivate / delete confirmation.
+ * @returns {Promise<{ workName, userCount, users: Array<{ name }> }>}
+ */
+export const getWorkUsers = (workId, signal) =>
+  apiRequest(`${BASE}/get-work-users/${id(workId)}`, { signal });
+
 /** @param {{ name, description, workLocation, precedence }} values */
 export const createWork = (values) =>
   apiRequest(`${BASE}/create-work`, { method: 'POST', body: toBody(values) });
@@ -41,8 +48,10 @@ export const moveWork = (workId, direction) =>
 export const activateWork = (workId) =>
   apiRequest(`${BASE}/activate-work/${id(workId)}`, { method: 'PATCH' });
 
+/** @returns {Promise<{ status, changed, affectedUsers }>} */
 export const deactivateWork = (workId) =>
   apiRequest(`${BASE}/deactivate-work/${id(workId)}`, { method: 'PATCH' });
 
+/** @returns {Promise<{ affectedUsers }>} */
 export const deleteWork = (workId) =>
   apiRequest(`${BASE}/delete-work/${id(workId)}`, { method: 'DELETE' });

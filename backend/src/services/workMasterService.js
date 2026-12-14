@@ -1,4 +1,5 @@
 import WorkMaster, { DEFAULT_WORKS_ALLOWED } from '../models/WorkMaster.js';
+import User from '../models/User.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
 import common from '../utils/common.js';
 
@@ -13,6 +14,9 @@ const SORTS = {
     nameDesc: { nameKey: -1, _id: -1 },
     recentlyUpdated: { updatedAt: -1, _id: -1 }
 };
+
+// How many of a work's users are named in the deactivate / delete warning.
+const WORK_USERS_PREVIEW_LIMIT = 10;
 
 const toNameKey = (name) => {
     try {
@@ -165,6 +169,35 @@ const fetchWorkById = async (vendorId, id) => {
     }
 };
 
+// Live (active + inactive) users who have this work.
+const usersFilter = (vendorId, workId) => {
+    try {
+        return { vendorId, workIds: workId, status: { $in: LIVE_STATUSES } };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Who has this work - shown before it is deactivated or deleted: the number
+ * of users and the first few of them by name.
+ */
+const fetchWorkUsers = async (vendorId, id) => {
+    try {
+        const work = await findLiveWork(vendorId, id, { _id: 1, name: 1 });
+        if (!work) return common.returnResult(false, 404, 'Work not found.');
+
+        const filter = usersFilter(vendorId, work._id);
+        const [userCount, users] = await Promise.all([
+            User.countDocuments(filter),
+            User.find(filter, { _id: 0, name: 1 }).sort({ name: 1 }).limit(WORK_USERS_PREVIEW_LIMIT).lean()
+        ]);
+        return common.returnResult(true, 200, 'Work users fetched successfully', { workName: work.name, userCount, users });
+    } catch (err) {
+        throw err;
+    }
+};
+
 /**
  * New work at `precedence` (missing / past the end = last). The limit, the
  * name check and the numbering run under the list lock, so simultaneous
@@ -288,7 +321,9 @@ const moveWork = async (vendorId, id, direction, userId) => {
 
 /**
  * status: 'A' (activate) or 'I' (deactivate). Neither changes the live count
- * or the order.
+ * or the order. Users keep an inactive work (shown as inactive); it cannot be
+ * newly given until it is active again.
+ * meta.affectedUsers - users who have it (deactivate only).
  */
 const changeWorkStatus = async (vendorId, id, status, userId) => {
     try {
@@ -300,22 +335,27 @@ const changeWorkStatus = async (vendorId, id, status, userId) => {
         }
 
         const label = status === 'A' ? 'active' : 'inactive';
-        const message = result.meta.changed ? `Work marked ${label}` : `Work is already ${label}`;
-        return common.returnResult(true, 200, message, { status, changed: result.meta.changed });
+        const affectedUsers = status === 'I' && result.meta.changed
+            ? await User.countDocuments(usersFilter(vendorId, id))
+            : 0;
+        let message = result.meta.changed ? `Work marked ${label}` : `Work is already ${label}`;
+        if (affectedUsers > 0) message = `${message} - ${affectedUsers} user(s) keep it, shown as inactive`;
+        return common.returnResult(true, 200, message, { status, changed: result.meta.changed, affectedUsers });
     } catch (err) {
         throw err;
     }
 };
 
 /**
- * Soft delete. nameKey is removed so the unique index frees the name, and
- * the works below it move up one.
+ * Soft delete. nameKey is removed so the unique index frees the name, the
+ * works below it move up one, and it is taken off every user who had it.
+ * meta.affectedUsers - how many users had it.
  */
 const deleteWork = async (vendorId, id, userId) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid work id.');
 
-        return await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
+        const result = await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
                 const deleted = await WorkMaster.findOneAndUpdate(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
@@ -325,11 +365,23 @@ const deleteWork = async (vendorId, id, userId) => {
                 if (!deleted) return common.returnResult(false, 404, 'Work not found.');
 
                 await precedenceService.closeGap(WorkMaster, scopeOf(vendorId), deleted.precedence);
-                return common.returnResult(true, 200, 'Work deleted successfully');
+                return common.returnResult(true, 200, 'Work deleted successfully', { deletedId: deleted._id });
             } catch (err) {
                 throw err;
             }
         });
+        if (!result.isSuccess) return result;
+
+        // Every user (deleted ones too - they keep no dangling reference).
+        const unassigned = await User.updateMany(
+            { vendorId, workIds: result.meta.deletedId },
+            { $pull: { workIds: result.meta.deletedId }, $set: { updatedBy: userId || null } }
+        );
+        const affectedUsers = unassigned.modifiedCount;
+        const message = affectedUsers > 0
+            ? `Work deleted and removed from ${affectedUsers} user(s)`
+            : 'Work deleted successfully';
+        return common.returnResult(true, 200, message, { affectedUsers });
     } catch (err) {
         throw err;
     }
@@ -339,6 +391,7 @@ export default {
     fetchUsage,
     fetchWorks,
     fetchWorkById,
+    fetchWorkUsers,
     createWork,
     updateWork,
     moveWork,

@@ -12,7 +12,6 @@ import {
   FabricIcon,
   StockIcon,
   FlowIcon,
-  DesignationIcon,
   WorkIcon,
 } from './icons';
 
@@ -36,7 +35,6 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'workMaster', path: 'work-master', label: 'Work Master', icon: WorkIcon, moduleCode: 'WORK_MASTER' },
   { key: 'orders', path: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
   { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
-  { key: 'designationMaster', path: 'designation-master', label: 'Designation Master', icon: DesignationIcon, moduleCode: 'DESIGNATION_MASTER' },
   { key: 'users', path: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
   { key: 'companySettings', path: 'company-settings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];

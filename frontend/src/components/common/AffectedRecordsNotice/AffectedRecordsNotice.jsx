@@ -10,10 +10,10 @@ const TONES = {
  * "These records are linked to what you are about to change" - shown inside a
  * confirmation (deactivate / delete / ...) before the action runs. It never
  * blocks anything; it only informs. Works for any module: users holding a
- * designation, orders using a flow, ...
+ * work, orders using a flow, ...
  *
  * @param {boolean} [props.loading] - the lookup is still running
- * @param {string} [props.loadingText] - e.g. "Checking who has this designation…"
+ * @param {string} [props.loadingText] - e.g. "Checking who has this work…"
  * @param {string} [props.error] - the lookup failed (the action can still go ahead)
  * @param {string} [props.errorText] - e.g. "Could not check which users have it"
  * @param {number|null} props.count - how many records are linked (null = not loaded)
@@ -21,7 +21,7 @@ const TONES = {
  * @param {string} props.singular - e.g. "user"
  * @param {string} props.plural - e.g. "users"
  * @param {string} props.consequence - what happens to them, finishing the sentence
- *   "3 users have this designation and …" (e.g. "will lose it.")
+ *   "3 users have this work and …" (e.g. "will lose it.")
  * @param {string} [props.emptyText] - shown when count is 0
  * @param {'warning'|'danger'|'info'} [props.tone]
  */

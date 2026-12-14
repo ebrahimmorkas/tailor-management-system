@@ -419,30 +419,9 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Work Master
 
-    // Designation Master
+    // Orders
     // No defaults on purpose: the platform owner sets both per vendor. A
     // CompanyMaster without them = feature off and a limit of 0.
-    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
-    // can only READ its designations - no create / update / move / status /
-    // delete. Giving existing designations to users (Users module) still works.
-    isDesignationMasterFeatureOn: {
-        type: Boolean
-    },
-    // Most designations (active + inactive) this vendor may have. null = no limit.
-    numberOfDesignationAllowed: {
-        type: Number,
-        min: 0,
-        validate: {
-            validator: (value) => value === null || value === undefined || Number.isInteger(value),
-            message: 'numberOfDesignationAllowed must be a whole number.'
-        }
-    },
-    // End of Designation Master
-
-    // Orders
-    // No defaults on purpose (same as Designation Master): the platform owner
-    // sets both per vendor. A CompanyMaster without them = feature off and a
-    // limit of 0.
     // Off here (but on in WebsiteMaster and the module assigned) = this vendor
     // can only READ its orders - no new order (the Create Order screen is
     // refused).

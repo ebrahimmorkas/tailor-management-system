@@ -13,8 +13,9 @@ export const DEFAULT_WORK_LOCATION = WORK_LOCATIONS.IN_HOUSE;
 export const DEFAULT_WORKS_ALLOWED = 10;
 
 // The works a vendor does on a garment (Cutting, Stitching, Embroidery,
-// Ironing, ...), each marked In House or Out House. Only a label for now -
-// no other module references it.
+// Ironing, ...), each marked In House or Out House. Staff users are given
+// any number of them (User.workIds) - labels only, they never give or take
+// permissions.
 //
 // Gated by the WORK_MASTER module + isWorkMasterFeatureOn (see
 // routes/workMasterRoutes.js). Limited per vendor by

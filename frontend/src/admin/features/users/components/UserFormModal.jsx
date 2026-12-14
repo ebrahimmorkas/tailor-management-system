@@ -33,6 +33,7 @@ import {
   USER_NAME_MAX_LENGTH,
   USER_NAME_MIN_LENGTH,
 } from '../constants';
+import { workLocationLabel } from '../../workMaster/constants/workLocation';
 import { useErrorToast } from '../../../../components/common/Toast';
 
 const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
@@ -100,7 +101,7 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
   const [password, setPassword] = useState('');
   const [selectedRoles, setSelectedRoles] = useState(() => initialRoles(user));
   const [decisions, setDecisions] = useState(() => initialDecisions(user));
-  const [designationIds, setDesignationIds] = useState(() => (user?.designations || []).map((d) => d.designationId));
+  const [workIds, setWorkIds] = useState(() => (user?.works || []).map((d) => d.workId));
   const [errors, setErrors] = useState({});
   const toastErrors = useErrorToast();
   const [saving, setSaving] = useState(false);
@@ -117,16 +118,16 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
   const granted = useMemo(() => grantedByRoles(selectedRoles, rolesById, today), [selectedRoles, rolesById, today]);
   const modules = useMemo(() => options?.modules || [], [options]);
 
-  // Designations (labels only - they give no access). Shown only while
-  // Designation Master is available. An inactive designation can't be newly
+  // Works (labels only - they give no access). Shown only while
+  // Work Master is available. An inactive work can't be newly
   // given, but one the user already has stays listed so it can be kept or removed.
-  const designationsEnabled = !!options?.designationsEnabled;
-  const heldDesignationIds = useMemo(() => new Set((user?.designations || []).map((d) => d.designationId)), [user]);
-  const designationOptions = useMemo(
-    () => (options?.designations || [])
-      .filter((d) => d.status === 'A' || heldDesignationIds.has(d.designationId))
-      .map((d) => ({ value: d.designationId, label: d.status === 'A' ? d.name : `${d.name} (inactive)`, code: d.code })),
-    [options, heldDesignationIds]
+  const worksEnabled = !!options?.worksEnabled;
+  const heldWorkIds = useMemo(() => new Set((user?.works || []).map((d) => d.workId)), [user]);
+  const workOptions = useMemo(
+    () => (options?.works || [])
+      .filter((d) => d.status === 'A' || heldWorkIds.has(d.workId))
+      .map((d) => ({ value: d.workId, label: d.status === 'A' ? d.name : `${d.name} (inactive)`, workLocation: d.workLocation })),
+    [options, heldWorkIds]
   );
 
   // A staff editor (grantable set) may only give what they hold.
@@ -206,23 +207,23 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
       ...(passwordEditable && password ? { password } : {}),
       ...buildAccessPayload(selectedRoles, decisions, granted, modules),
       // Only while available - missing = the server keeps them as they are.
-      ...(designationsEnabled ? { designationIds } : {}),
+      ...(worksEnabled ? { workIds } : {}),
     });
     setSaving(false);
     if (!result.success) {
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const fieldErrors = result.fieldErrors || {};
       const accessError = Object.entries(fieldErrors).find(([field]) => /^(roles|extraModules|revokedPermissions)/.test(field))?.[1];
-      const designationError = Object.entries(fieldErrors).find(([field]) => field.startsWith('designationIds'))?.[1]
-        || (!Object.keys(fieldErrors).length && /designation/i.test(result.message || '') ? result.message : '');
-      const known = fieldErrors.name || fieldErrors.email || fieldErrors.phone_no || fieldErrors.password || accessError || designationError;
+      const workError = Object.entries(fieldErrors).find(([field]) => field.startsWith('workIds'))?.[1]
+        || (!Object.keys(fieldErrors).length && /\bworks?\b/i.test(result.message || '') ? result.message : '');
+      const known = fieldErrors.name || fieldErrors.email || fieldErrors.phone_no || fieldErrors.password || accessError || workError;
       setErrors({
         name: fieldErrors.name || '',
         email: fieldErrors.email || '',
         phone_no: fieldErrors.phone_no || '',
         password: fieldErrors.password || '',
         access: accessError || '',
-        designations: designationError || '',
+        works: workError || '',
         form: known ? '' : (result.message || 'Could not save the user.'),
       });
     }
@@ -336,35 +337,35 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
           <div className="flex justify-center py-8"><Spinner /></div>
         ) : (
           <>
-            {/* Designations */}
-            {designationsEnabled && (
+            {/* Works */}
+            {worksEnabled && (
               <section>
-                {designationOptions.length === 0 ? (
+                {workOptions.length === 0 ? (
                   <>
-                    <SectionTitle title="Designations" />
+                    <SectionTitle title="Works" />
                     <p className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-500">
-                      No designations yet. Add them in Designation Master.
+                      No works yet. Add them in Work Master.
                     </p>
                   </>
                 ) : (
                   <Dropdown
-                    id="user-designations"
-                    name="designationIds"
-                    label="Designations"
-                    placeholder="Select designations"
-                    options={designationOptions}
-                    value={designationIds}
+                    id="user-works"
+                    name="workIds"
+                    label="Works"
+                    placeholder="Select works"
+                    options={workOptions}
+                    value={workIds}
                     multiple
-                    searchable={designationOptions.length > 6}
+                    searchable={workOptions.length > 6}
                     clearable={!readOnly}
                     disabled={readOnly}
-                    error={errors.designations}
-                    helperText="Optional. The user's job titles - pick one or more. They don't change what the user can access."
+                    error={errors.works}
+                    helperText="Optional. The works this user does - pick one or more. They don't change what the user can access."
                     renderOption={(option, isSelected) => (
                       <span className="flex w-full items-center justify-between gap-3">
                         <span className="min-w-0 break-words">{option.label}</span>
                         <span className="flex shrink-0 items-center gap-2">
-                          <span className="font-mono text-xs text-gray-400">{option.code}</span>
+                          <span className="text-xs text-gray-400">{workLocationLabel(option.workLocation)}</span>
                           {isSelected && (
                             <svg className="h-4 w-4 text-blue-600" fill="currentColor" viewBox="0 0 20 20" aria-hidden="true">
                               <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
@@ -374,8 +375,8 @@ const UserFormModal = ({ user, options, optionsError, readOnly = false, onSubmit
                       </span>
                     )}
                     onChange={(value) => {
-                      setDesignationIds(Array.isArray(value) ? value : []);
-                      clearError('designations');
+                      setWorkIds(Array.isArray(value) ? value : []);
+                      clearError('works');
                     }}
                   />
                 )}

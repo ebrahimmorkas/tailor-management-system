@@ -6,7 +6,7 @@ import User, {
     LIVE_USER_STATUSES
 } from '../models/User.js';
 import RefreshToken from '../models/RefreshToken.js';
-import DesignationMaster from '../models/DesignationMaster.js';
+import WorkMaster from '../models/WorkMaster.js';
 import userAccessService from './userAccessService.js';
 import moduleMasterService from './moduleMasterService.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
@@ -31,12 +31,12 @@ import common from '../utils/common.js';
 //     may only manage users whose access is within their own (the owner may
 //     do anything);
 //   - nobody changes, deactivates or deletes their own account here;
-//   - designations (Designation Master) are labels only - they never change
-//     access. They can be given only while the DESIGNATION_MASTER module is
+//   - works (Work Master) are labels only - they never change
+//     access. They can be given only while the WORK_MASTER module is
 //     available to the vendor (assigned + switched on platform-wide - the
 //     vendor's own flag may be off), only active ones can be newly given (an
 //     inactive one already held is kept), and while the module is not
-//     available the user's designations are left exactly as stored;
+//     available the user's works are left exactly as stored;
 //   - limits (CompanyMaster, null = unlimited): numberOfUsersAllowed (staff,
 //     active + inactive), numberOfSubModulesAllowedToAssigned (users holding
 //     unexpired extra modules), numberOfSubModulesAllowedToAssignedAtOneTime
@@ -44,7 +44,7 @@ import common from '../utils/common.js';
 // ---------------------------------------------------------------------------
 
 const STAFF = 'staff';
-const DESIGNATION_MODULE = 'DESIGNATION_MASTER';
+const WORK_MODULE = 'WORK_MASTER';
 // The vendor's timezone for expiry dates (the platform has one timezone today).
 const VENDOR_TIMEZONE = DEFAULT_TIMEZONE;
 const getSaltRounds = () => Number(process.env.SALT_ROUNDS) || 12;
@@ -58,12 +58,12 @@ const PROJECTION = {
     roles: 1,
     extraModules: 1,
     revokedPermissions: 1,
-    designationIds: 1,
+    workIds: 1,
     lastLoginAt: 1,
     createdAt: 1,
     updatedAt: 1
 };
-const ACCESS_PROJECTION = { roles: 1, extraModules: 1, revokedPermissions: 1, designationIds: 1, status: 1 };
+const ACCESS_PROJECTION = { roles: 1, extraModules: 1, revokedPermissions: 1, workIds: 1, status: 1 };
 
 const SORTS = {
     newest: { createdAt: -1, _id: -1 },
@@ -195,25 +195,25 @@ const fetchUsage = async (vendorId, companyMasterData) => {
     }
 };
 
-// Every live designation of the vendor, in the vendor's order, by id string.
-const loadDesignationsById = async (vendorId) => {
+// Every live work of the vendor, in the vendor's order, by id string.
+const loadWorksById = async (vendorId) => {
     try {
-        const designations = await DesignationMaster.find(
+        const works = await WorkMaster.find(
             { vendorId, status: { $in: LIVE_STATUSES } },
-            { _id: 1, name: 1, code: 1, status: 1, precedence: 1 }
+            { _id: 1, name: 1, workLocation: 1, status: 1, precedence: 1 }
         ).sort({ precedence: 1, _id: 1 }).lean();
-        return new Map(designations.map((designation) => [String(designation._id), designation]));
+        return new Map(works.map((work) => [String(work._id), work]));
     } catch (err) {
         throw err;
     }
 };
 
 /**
- * Module index + every live role of the vendor + (only while Designation
- * Master is available to the vendor) every live designation - all small and
+ * Module index + every live role of the vendor + (only while Work
+ * Master is available to the vendor) every live work - all small and
  * needed together.
- * designationsEnabled - DESIGNATION_MASTER assigned and switched on
- * platform-wide (the vendor's own flag may be off: designations can still be
+ * worksEnabled - WORK_MASTER assigned and switched on
+ * platform-wide (the vendor's own flag may be off: works can still be
  * given, only not created / changed).
  */
 const loadContext = async (vendorId, companyMasterData, websiteMasterData) => {
@@ -223,27 +223,27 @@ const loadContext = async (vendorId, companyMasterData, websiteMasterData) => {
             userAccessService.loadRolesById(vendorId)
         ]);
         if (moduleIndex.error) return { error: moduleIndex.error };
-        const designationsEnabled = moduleIndex.assignableByCode.has(DESIGNATION_MODULE);
-        const designationsById = designationsEnabled ? await loadDesignationsById(vendorId) : new Map();
-        return { moduleIndex, rolesById, designationsEnabled, designationsById };
+        const worksEnabled = moduleIndex.assignableByCode.has(WORK_MODULE);
+        const worksById = worksEnabled ? await loadWorksById(vendorId) : new Map();
+        return { moduleIndex, rolesById, worksEnabled, worksById };
     } catch (err) {
         throw err;
     }
 };
 
-// A user's designations as the API shows them, in the vendor's order. Empty
-// while Designation Master is not available.
-const describeDesignations = (designationIds, context) => {
+// A user's works as the API shows them, in the vendor's order. Empty
+// while Work Master is not available.
+const describeWorks = (workIds, context) => {
     try {
-        return (designationIds || [])
-            .map((id) => context.designationsById.get(String(id)))
+        return (workIds || [])
+            .map((id) => context.worksById.get(String(id)))
             .filter(Boolean)
             .sort((a, b) => a.precedence - b.precedence)
-            .map((designation) => ({
-                designationId: designation._id,
-                name: designation.name,
-                code: designation.code,
-                status: designation.status
+            .map((work) => ({
+                workId: work._id,
+                name: work.name,
+                workLocation: work.workLocation,
+                status: work.status
             }));
     } catch (err) {
         throw err;
@@ -251,35 +251,35 @@ const describeDesignations = (designationIds, context) => {
 };
 
 /**
- * The designation ids to store. `requested` undefined = keep `current`.
- * While Designation Master is not available the stored ones are always kept
+ * The work ids to store. `requested` undefined = keep `current`.
+ * While Work Master is not available the stored ones are always kept
  * and a non-empty request is refused.
- * @returns {{ designationIds } | { error }}
+ * @returns {{ workIds } | { error }}
  */
-const resolveDesignations = (requested, current, context) => {
+const resolveWorks = (requested, current, context) => {
     try {
         const currentIds = (current || []).map(String);
-        if (!context.designationsEnabled) {
+        if (!context.worksEnabled) {
             if (requested && requested.length > 0) {
-                return { error: common.returnResult(false, 403, 'Designations are not available for your account.') };
+                return { error: common.returnResult(false, 403, 'Works are not available for your account.') };
             }
-            return { designationIds: current || [] };
+            return { workIds: current || [] };
         }
-        if (requested === undefined) return { designationIds: current || [] };
+        if (requested === undefined) return { workIds: current || [] };
 
         const held = new Set(currentIds);
-        const designationIds = [];
+        const workIds = [];
         for (const id of requested) {
-            const designation = context.designationsById.get(String(id));
-            if (!designation) {
-                return { error: common.returnResult(false, 400, 'One of the selected designations no longer exists. Reload and try again.') };
+            const work = context.worksById.get(String(id));
+            if (!work) {
+                return { error: common.returnResult(false, 400, 'One of the selected works no longer exists. Reload and try again.') };
             }
-            if (!held.has(String(id)) && designation.status !== 'A') {
-                return { error: common.returnResult(false, 400, `The designation "${designation.name}" is inactive and cannot be given.`) };
+            if (!held.has(String(id)) && work.status !== 'A') {
+                return { error: common.returnResult(false, 400, `The work "${work.name}" is inactive and cannot be given.`) };
             }
-            designationIds.push(designation._id);
+            workIds.push(work._id);
         }
-        return { designationIds };
+        return { workIds };
     } catch (err) {
         throw err;
     }
@@ -364,7 +364,7 @@ const describeUser = (user, context, now, editorPermissions, editorId) => {
             roles,
             extraModules,
             revokedPermissions,
-            designations: describeDesignations(user.designationIds, context),
+            works: describeWorks(user.workIds, context),
             access: describePermissionMap(effective, moduleIndex),
             hasAccess: effective.size > 0,
             // Whether the signed-in user may edit / switch / delete this user.
@@ -623,19 +623,19 @@ const fetchFormOptions = async (vendorId, companyMasterData, websiteMasterData, 
                 availablePermissions: userAccessService.normalizePermissions(module.availablePermissions)
             }));
 
-        // Every live designation (inactive ones too - users may hold them).
-        const designations = [...context.designationsById.values()].map((designation) => ({
-            designationId: designation._id,
-            name: designation.name,
-            code: designation.code,
-            status: designation.status
+        // Every live work (inactive ones too - users may hold them).
+        const works = [...context.worksById.values()].map((work) => ({
+            workId: work._id,
+            name: work.name,
+            workLocation: work.workLocation,
+            status: work.status
         }));
 
         return common.returnResult(true, 200, 'User form options fetched successfully', {
             roles,
             modules,
-            designationsEnabled: context.designationsEnabled,
-            designations,
+            worksEnabled: context.worksEnabled,
+            works,
             grantable: editorPermissions === null ? null : Object.fromEntries(editorPermissions),
             usage: usageResult.meta.usage,
             today: todayString(VENDOR_TIMEZONE),
@@ -651,7 +651,7 @@ const fetchFormOptions = async (vendorId, companyMasterData, websiteMasterData, 
  */
 const fetchUsers = async (vendorId, companyMasterData, websiteMasterData, query, editorId, editorPermissions) => {
     try {
-        const { page, limit, search, status, sortBy, roleId, designationId, fromDate, toDate } = query;
+        const { page, limit, search, status, sortBy, roleId, workId, fromDate, toDate } = query;
         const filter = {
             vendorId,
             role: STAFF,
@@ -668,11 +668,11 @@ const fetchUsers = async (vendorId, companyMasterData, websiteMasterData, query,
             if (toDate) filter.createdAt.$lte = toDate;
         }
 
-        // Loaded first: the designation filter applies only while
-        // Designation Master is available.
+        // Loaded first: the work filter applies only while
+        // Work Master is available.
         const context = await loadContext(vendorId, companyMasterData, websiteMasterData);
         if (context.error) return context.error;
-        if (designationId && context.designationsEnabled) filter.designationIds = designationId;
+        if (workId && context.worksEnabled) filter.workIds = workId;
 
         let listQuery = User.find(filter, PROJECTION).sort(SORTS[sortBy] || SORTS.newest).skip((page - 1) * limit).limit(limit);
         if (sortBy === 'nameAsc' || sortBy === 'nameDesc') listQuery = listQuery.collation(NAME_COLLATION);
@@ -723,8 +723,8 @@ const createUser = async (vendorId, companyMasterData, websiteMasterData, body, 
 
         const resolved = resolveAccess(body, EMPTY_ACCESS, context, todayString(VENDOR_TIMEZONE));
         if (resolved.error) return resolved.error;
-        const designations = resolveDesignations(body.designationIds, [], context);
-        if (designations.error) return designations.error;
+        const works = resolveWorks(body.workIds, [], context);
+        if (works.error) return works.error;
         const refused = checkGrants(resolved, EMPTY_ACCESS, context, editorPermissions, now)
             || checkPerUserExtraLimit(resolved, companyMasterData, now);
         if (refused) return refused;
@@ -760,7 +760,7 @@ const createUser = async (vendorId, companyMasterData, websiteMasterData, body, 
                     authProvider: 'local',
                     role: STAFF,
                     ...resolved.access,
-                    designationIds: designations.designationIds,
+                    workIds: works.workIds,
                     status: 'A',
                     createdBy: editorId || null,
                     activeMarkedBy: editorId || null,
@@ -811,8 +811,8 @@ const updateUser = async (vendorId, companyMasterData, websiteMasterData, id, bo
 
         const resolved = resolveAccess(body, current, context, todayString(VENDOR_TIMEZONE));
         if (resolved.error) return resolved.error;
-        const designations = resolveDesignations(body.designationIds, current.designationIds, context);
-        if (designations.error) return designations.error;
+        const works = resolveWorks(body.workIds, current.workIds, context);
+        if (works.error) return works.error;
         const refused = checkGrants(resolved, current, context, editorPermissions, now)
             || checkPerUserExtraLimit(resolved, companyMasterData, now);
         if (refused) return refused;
@@ -836,7 +836,7 @@ const updateUser = async (vendorId, companyMasterData, websiteMasterData, id, bo
                     email: body.email,
                     phone_no: body.phone_no,
                     ...resolved.access,
-                    designationIds: designations.designationIds,
+                    workIds: works.workIds,
                     updatedBy: editorId || null
                 };
                 if (hashedPassword) changes.password = hashedPassword;

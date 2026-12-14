@@ -83,7 +83,6 @@ const MODULE_FEATURE_FLAG = {
     FABRIC_STOCK: 'isFabricMasterFeatureOn',
     FLOW_MASTER: 'isFlowMasterFeatureOn',
     WORK_MASTER: 'isWorkMasterFeatureOn',
-    DESIGNATION_MASTER: 'isDesignationMasterFeatureOn',
     ORDERS: 'isOrderFeatureOn'
 };
 

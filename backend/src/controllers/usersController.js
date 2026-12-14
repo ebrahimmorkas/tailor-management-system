@@ -10,9 +10,9 @@ const formatUser = (user) => {
             ...user,
             _id: common.encodeId(user._id),
             roles: user.roles.map((role) => ({ ...role, roleId: common.encodeId(role.roleId) })),
-            designations: (user.designations || []).map((designation) => ({
-                ...designation,
-                designationId: common.encodeId(designation.designationId)
+            works: (user.works || []).map((work) => ({
+                ...work,
+                workId: common.encodeId(work.workId)
             }))
         };
     } catch (err) {
@@ -35,9 +35,9 @@ const decodeRoleIds = (roles) => {
     }
 };
 
-// Designation ids in the body arrive encoded. undefined stays undefined
-// (= keep the user's designations); null = one of them is not a valid id.
-const decodeDesignationIds = (ids) => {
+// Work ids in the body arrive encoded. undefined stays undefined
+// (= keep the user's works); null = one of them is not a valid id.
+const decodeWorkIds = (ids) => {
     try {
         if (ids === undefined) return undefined;
         return decodeIds(ids);
@@ -92,14 +92,14 @@ const getUsers = async (req, res) => {
         if (roleId === false) {
             return common.sendError(res, 400, 'Invalid role.');
         }
-        const designationId = decodeFilterId(req.query.designationId);
-        if (designationId === false) {
-            return common.sendError(res, 400, 'Invalid designation.');
+        const workId = decodeFilterId(req.query.workId);
+        if (workId === false) {
+            return common.sendError(res, 400, 'Invalid work.');
         }
         const permissions = await userAccessService.getRequestPermissions(req);
         const result = await usersService.fetchUsers(
             req.vendorId, req.companyMasterData, req.websiteMasterData,
-            { ...req.query, roleId, designationId }, req.user._id, permissions
+            { ...req.query, roleId, workId }, req.user._id, permissions
         );
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
@@ -138,9 +138,9 @@ const getUserFormOptions = async (req, res) => {
         return common.sendSuccess(res, result.statusCode, result.message, {
             ...result.meta,
             roles: result.meta.roles.map((role) => ({ ...role, roleId: common.encodeId(role.roleId) })),
-            designations: result.meta.designations.map((designation) => ({
-                ...designation,
-                designationId: common.encodeId(designation.designationId)
+            works: result.meta.works.map((work) => ({
+                ...work,
+                workId: common.encodeId(work.workId)
             }))
         });
     } catch (error) {
@@ -171,15 +171,15 @@ const createUser = async (req, res) => {
         if (!roles) {
             return common.sendError(res, 400, 'One of the selected roles is invalid.');
         }
-        const designationIds = decodeDesignationIds(req.body.designationIds);
-        if (designationIds === null) {
-            return common.sendError(res, 400, 'One of the selected designations is invalid.');
+        const workIds = decodeWorkIds(req.body.workIds);
+        if (workIds === null) {
+            return common.sendError(res, 400, 'One of the selected works is invalid.');
         }
         // A staff user may only give permissions they hold (null = owner).
         const permissions = await userAccessService.getRequestPermissions(req);
         const result = await usersService.createUser(
             req.vendorId, req.companyMasterData, req.websiteMasterData,
-            { ...req.body, roles, designationIds }, req.user._id, permissions
+            { ...req.body, roles, workIds }, req.user._id, permissions
         );
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
@@ -200,14 +200,14 @@ const updateUser = async (req, res) => {
         if (!roles) {
             return common.sendError(res, 400, 'One of the selected roles is invalid.');
         }
-        const designationIds = decodeDesignationIds(req.body.designationIds);
-        if (designationIds === null) {
-            return common.sendError(res, 400, 'One of the selected designations is invalid.');
+        const workIds = decodeWorkIds(req.body.workIds);
+        if (workIds === null) {
+            return common.sendError(res, 400, 'One of the selected works is invalid.');
         }
         const permissions = await userAccessService.getRequestPermissions(req);
         const result = await usersService.updateUser(
             req.vendorId, req.companyMasterData, req.websiteMasterData,
-            id, { ...req.body, roles, designationIds }, req.user._id, permissions
+            id, { ...req.body, roles, workIds }, req.user._id, permissions
         );
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);

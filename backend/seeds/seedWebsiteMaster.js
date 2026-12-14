@@ -60,9 +60,6 @@ const WEBSITE_MASTER = {
     // Work Master
     isWorkMasterFeatureOn: true,
 
-    // Designation Master
-    isDesignationMasterFeatureOn: true,
-
     // Orders
     isOrderFeatureOn: true,
 

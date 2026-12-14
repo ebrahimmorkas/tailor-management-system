@@ -7,12 +7,13 @@ import Table from '../../../../components/common/tables/table';
 import Pagination from '../../../../components/common/Pagination/Pagination';
 import Button from '../../../../components/common/Buttons/Button';
 import Badge from '../../../../components/common/Badge/Badge';
-import ConfirmDialog from '../../../../components/common/ConfirmDialog';
+import Modal from '../../../../components/common/Modal/Modal';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import MoveButtons from '../../../../components/common/MoveButtons';
+import AffectedRecordsNotice from '../../../../components/common/AffectedRecordsNotice';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
@@ -42,22 +43,29 @@ const SEARCH_DEBOUNCE_MS = 300;
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
 const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
+// The two confirmations that first look up who has the work.
 const CONFIRM = {
   deactivate: {
     title: 'Deactivate work',
     button: 'Deactivate',
-    variant: 'warning',
-    message: (row) => (
-      <>Deactivate <span className="font-semibold">“{row.name}”</span>? It stays in the list as inactive until you activate it again.</>
+    busyText: 'Deactivating…',
+    variant: 'primary',
+    intro: (row) => (
+      <>Deactivate <span className="font-semibold">“{row.name}”</span>? It can no longer be given to users until you activate it again.</>
     ),
+    consequence: 'keep it, shown as inactive.',
+    tone: 'warning',
   },
   delete: {
     title: 'Delete work',
     button: 'Delete',
+    busyText: 'Deleting…',
     variant: 'danger',
-    message: (row) => (
+    intro: (row) => (
       <>Delete <span className="font-semibold">“{row.name}”</span>? This frees one slot of your work limit, its name can be used again, and the works below it move up one place.</>
     ),
+    consequence: 'will lose it - it is removed from them.',
+    tone: 'danger',
   },
 };
 
@@ -65,8 +73,10 @@ const CONFIRM = {
  * Work Master: the works this vendor does on a garment (name, description,
  * In House / Out House). List (server-side search / status / location /
  * sort / created-date range / pagination), usage against the plan limit,
- * add / edit / move / activate / deactivate / delete. Write actions are
- * hidden when the backend reports canWrite: false (read only).
+ * add / edit / move / activate / deactivate / delete. Deactivate and delete
+ * first show which users have the work (users keep an inactive one; a
+ * deleted one is removed from them). Write actions are hidden when the
+ * backend reports canWrite: false (read only).
  */
 const WorkMasterPage = () => {
   const access = useModuleAccess('WORK_MASTER');
@@ -82,7 +92,7 @@ const WorkMasterPage = () => {
   const [loadError, setLoadError] = useState('');
 
   const [formState, setFormState] = useState({ open: false, work: null });
-  // { type: 'deactivate'|'delete', row } while a confirmation is open.
+  // { type: 'deactivate'|'delete', row, info?, loading, error? } while a confirmation is open.
   const [pendingAction, setPendingAction] = useState(null);
   const [confirming, setConfirming] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -190,6 +200,17 @@ const WorkMasterPage = () => {
     }
   };
 
+  // Opens the confirmation and looks up who has the work.
+  const askConfirm = (type, row) => {
+    setPendingAction({ type, row, loading: true });
+    workApi
+      .getWorkUsers(row._id)
+      .then((info) => setPendingAction((prev) => (prev?.row._id === row._id ? { ...prev, info, loading: false } : prev)))
+      .catch((err) => setPendingAction((prev) => (prev?.row._id === row._id
+        ? { ...prev, loading: false, error: err.message || 'unknown error' }
+        : prev)));
+  };
+
   const closeConfirm = () => {
     if (!confirming) setPendingAction(null);
   };
@@ -200,11 +221,15 @@ const WorkMasterPage = () => {
     setConfirming(true);
     try {
       if (type === 'delete') {
-        await workApi.deleteWork(row._id);
-        toast.success(`"${row.name}" deleted.`);
+        const result = await workApi.deleteWork(row._id);
+        toast.success(result?.affectedUsers > 0
+          ? `"${row.name}" deleted and removed from ${result.affectedUsers} user(s).`
+          : `"${row.name}" deleted.`);
       } else {
-        await workApi.deactivateWork(row._id);
-        toast.success(`"${row.name}" marked inactive.`);
+        const result = await workApi.deactivateWork(row._id);
+        toast.success(result?.affectedUsers > 0
+          ? `"${row.name}" marked inactive - ${result.affectedUsers} user(s) keep it.`
+          : `"${row.name}" marked inactive.`);
       }
       setPendingAction(null);
       reload();
@@ -272,7 +297,7 @@ const WorkMasterPage = () => {
       variant: 'ghost',
       show: (row) => row.status === 'A',
       disabled: (row) => busyId === row._id,
-      onClick: (row) => setPendingAction({ type: 'deactivate', row }),
+      onClick: (row) => askConfirm('deactivate', row),
     },
     canChangeStatus && {
       label: 'Activate',
@@ -281,7 +306,7 @@ const WorkMasterPage = () => {
       disabled: (row) => busyId === row._id,
       onClick: (row) => runRowAction(row, workApi.activateWork, `"${row.name}" marked active.`),
     },
-    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => setPendingAction({ type: 'delete', row }), disabled: (row) => busyId === row._id },
+    canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => askConfirm('delete', row), disabled: (row) => busyId === row._id },
   ].filter(Boolean);
 
   const confirm = pendingAction ? CONFIRM[pendingAction.type] : null;
@@ -410,16 +435,45 @@ const WorkMasterPage = () => {
         />
       )}
 
-      <ConfirmDialog
+      <Modal
         isOpen={!!pendingAction}
+        onClose={confirming ? undefined : closeConfirm}
         title={confirm?.title}
-        message={pendingAction ? confirm.message(pendingAction.row) : null}
-        confirmLabel={confirm?.button}
-        variant={confirm?.variant}
-        loading={confirming}
-        onConfirm={runConfirmed}
-        onCancel={closeConfirm}
-      />
+        size="md"
+        footer={(
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button variant="outline" onClick={closeConfirm} disabled={confirming}>Cancel</Button>
+            <Button
+              variant={confirm?.variant}
+              onClick={runConfirmed}
+              loading={confirming}
+              loadingText={confirm?.busyText}
+              disabled={pendingAction?.loading}
+            >
+              {confirm?.button}
+            </Button>
+          </div>
+        )}
+      >
+        {pendingAction && (
+          <div className="space-y-3">
+            <p className="text-sm text-gray-700">{confirm.intro(pendingAction.row)}</p>
+            <AffectedRecordsNotice
+              loading={pendingAction.loading}
+              loadingText="Checking which users have this work…"
+              error={pendingAction.error}
+              errorText="Could not check which users have this work"
+              count={pendingAction.info?.userCount ?? null}
+              names={(pendingAction.info?.users || []).map((user) => user.name)}
+              singular="user has this work and"
+              plural="users have this work and"
+              consequence={confirm.consequence}
+              emptyText="No users have this work right now."
+              tone={confirm.tone}
+            />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };

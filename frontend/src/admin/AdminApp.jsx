@@ -22,7 +22,6 @@ import FabricMasterPage from './features/fabricMaster/pages/FabricMasterPage';
 import FabricStockPage from './features/fabricStock/pages/FabricStockPage';
 import MakkhiMasterPage from './features/makkhiMaster/pages/MakkhiMasterPage';
 import FlowMasterPage from './features/flowMaster/pages/FlowMasterPage';
-import DesignationMasterPage from './features/designationMaster/pages/DesignationMasterPage';
 import WorkMasterPage from './features/workMaster/pages/WorkMasterPage';
 import CreateOrderPage from './features/orders/pages/CreateOrderPage';
 import OrdersPage from './features/orders/pages/OrdersPage';
@@ -103,8 +102,6 @@ const renderPage = (page) => {
       return <WorkMasterPage />;
     case 'roleMaster':
       return <RoleMasterPage />;
-    case 'designationMaster':
-      return <DesignationMasterPage />;
     case 'users':
       return <UsersPage />;
     case 'companySettings':

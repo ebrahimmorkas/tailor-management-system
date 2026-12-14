@@ -11,6 +11,7 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import AccessState from '../../../../components/common/AccessState';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
+import { stageOf } from '../../workAssignment/constants/workAssignment';
 import { formatZonedDate, formatZonedDateTime } from '../../../../utils/zonedDate';
 import { formatPrice } from '../../../../utils/price';
 import { formatNumber } from '../../../../utils/number';
@@ -152,6 +153,7 @@ const Block = ({ block, clothName, include }) => (
  */
 const OrderDetailsPage = ({ orderId, basePath }) => {
   const access = useModuleAccess('ORDERS');
+  const canSeeWork = useModuleAccess('WORK_ASSIGNMENT').can('view');
   const navigate = useNavigate();
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -245,11 +247,15 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-gray-900">
             Order <span className="font-mono">{order.orderNumber}</span>
             <Badge variant={order.status === 'A' ? 'green' : 'gray'} dot>{order.status === 'A' ? 'Active' : 'Inactive'}</Badge>
+            <Badge variant={stageOf(order.workStage).badge}>{stageOf(order.workStage).label}</Badge>
           </h1>
           <p className="text-sm text-gray-500">Taken on {formatZonedDateTime(order.orderDate)}</p>
         </div>
-        {(canEdit || canChangeStatus || canDelete) && (
+        {(canSeeWork || canEdit || canChangeStatus || canDelete) && (
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">
+            {canSeeWork && (
+              <Button variant="secondary" onClick={() => navigate(`${basePath}/${encodeURIComponent(orderId)}/work`)}>Work &amp; delivery</Button>
+            )}
             {canEdit && <Button onClick={() => navigate(`${basePath}/${encodeURIComponent(orderId)}/edit`)} disabled={busy}>Edit</Button>}
             {canChangeStatus && (
               <Button variant="outline" onClick={() => actions.changeStatus(row, order.status === 'A' ? 'I' : 'A')} disabled={busy}>

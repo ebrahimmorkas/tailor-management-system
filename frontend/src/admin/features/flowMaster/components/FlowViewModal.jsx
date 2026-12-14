@@ -2,11 +2,20 @@ import Modal from '../../../../components/common/Modal/Modal';
 import Button from '../../../../components/common/Buttons/Button';
 import Badge from '../../../../components/common/Badge/Badge';
 import Stepper from '../../../../components/common/Stepper/Stepper';
+import { workLocationLabel } from '../../workMaster/constants/workLocation';
+
+// Why a step needs attention, or its In / Out House.
+const stepNote = (step) => {
+  if (!step.linked) return 'Not linked to a work - edit the flow and pick it.';
+  if (step.workStatus === 'D') return 'This work was deleted - edit the flow and pick another.';
+  const place = workLocationLabel(step.workLocation);
+  return step.workStatus === 'I' ? `${place} · inactive work` : place;
+};
 
 /**
  * One flow, read-only: its details and its steps top to bottom.
  *
- * @param {Object} props.flow - { name, code, description, isDefault, status, steps: [{ name }] }
+ * @param {Object} props.flow - { name, code, description, isDefault, status, steps: [{ name, linked, workLocation, workStatus }] }
  * @param {Function} props.onClose
  * @param {Function} [props.onEdit] - shows an Edit button when given
  */
@@ -36,7 +45,11 @@ const FlowViewModal = ({ flow, onClose, onEdit }) => (
       <Stepper
         variant="vertical"
         currentStep={-1}
-        steps={flow.steps.map((step, index) => ({ key: `${index}-${step.name}`, label: step.name }))}
+        steps={flow.steps.map((step, index) => ({
+          key: `${index}-${step.name}`,
+          label: step.name,
+          description: stepNote(step),
+        }))}
       />
     </div>
   </Modal>

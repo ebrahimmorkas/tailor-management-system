@@ -13,6 +13,8 @@ import {
   StockIcon,
   FlowIcon,
   WorkIcon,
+  AssignmentIcon,
+  MyWorkIcon,
 } from './icons';
 
 // moduleCode ties each nav item to its backend ModuleMaster.code (see
@@ -34,6 +36,8 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'flowMaster', path: 'flow-master', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
   { key: 'workMaster', path: 'work-master', label: 'Work Master', icon: WorkIcon, moduleCode: 'WORK_MASTER' },
   { key: 'orders', path: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
+  { key: 'workAssignments', path: 'work-assignments', label: 'Work Assignment', icon: AssignmentIcon, moduleCode: 'WORK_ASSIGNMENT' },
+  { key: 'myWork', path: 'my-work', label: 'My Work', icon: MyWorkIcon, moduleCode: 'MY_WORK' },
   { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
   { key: 'users', path: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
   { key: 'companySettings', path: 'company-settings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },

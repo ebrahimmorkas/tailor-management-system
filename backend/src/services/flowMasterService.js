@@ -1,4 +1,5 @@
 import FlowMaster, { DEFAULT_FLOWS_ALLOWED, DEFAULT_STEPS_ALLOWED_IN_FLOW, FLOW_STEPS_HARD_MAX } from '../models/FlowMaster.js';
+import WorkMaster from '../models/WorkMaster.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
 import common from '../utils/common.js';
 
@@ -54,10 +55,69 @@ const lockOf = (vendorId) => {
     }
 };
 
-// Steps as stored: only the name of each, in order.
-const toStoredSteps = (steps) => {
+// The works of these flows' steps, by id string: { _id, name, workLocation,
+// status } (deleted works included - shown as deleted).
+const loadStepWorks = async (vendorId, flows) => {
     try {
-        return steps.map((step) => ({ name: step.name }));
+        const ids = new Set();
+        flows.forEach((flow) => (flow.steps || []).forEach((step) => {
+            if (step.workId) ids.add(String(step.workId));
+        }));
+        if (ids.size === 0) return new Map();
+        const works = await WorkMaster.find(
+            { _id: { $in: [...ids] }, vendorId },
+            { name: 1, workLocation: 1, status: 1 }
+        ).lean();
+        return new Map(works.map((work) => [String(work._id), work]));
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Each step with its work as it is now: step.work = { _id, name,
+// workLocation, status } or null (not linked / work gone).
+const withStepWorks = async (vendorId, flows) => {
+    try {
+        const works = await loadStepWorks(vendorId, flows);
+        return flows.map((flow) => ({
+            ...flow,
+            steps: (flow.steps || []).map((step) => ({
+                ...step,
+                work: step.workId ? works.get(String(step.workId)) || null : null
+            }))
+        }));
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The steps as stored: [{ workId, name }] in order, or { result }. Every work
+ * must be one of this vendor's live works; a work NOT already in the flow
+ * (currentSteps) must also be active - an inactive one already there may
+ * stay.
+ */
+const resolveSteps = async (vendorId, steps, currentSteps = []) => {
+    try {
+        const ids = steps.map((step) => String(step.workId));
+        const works = await WorkMaster.find(
+            { _id: { $in: ids }, vendorId, status: { $in: LIVE_STATUSES } },
+            { name: 1, status: 1 }
+        ).lean();
+        const byId = new Map(works.map((work) => [String(work._id), work]));
+        const kept = new Set(currentSteps.filter((step) => step.workId).map((step) => String(step.workId)));
+        const stored = [];
+        for (const [index, id] of ids.entries()) {
+            const work = byId.get(id);
+            if (!work) {
+                return { result: common.returnResult(false, 400, `Step ${index + 1}: this work no longer exists. Pick another work.`) };
+            }
+            if (work.status !== 'A' && !kept.has(id)) {
+                return { result: common.returnResult(false, 400, `Step ${index + 1}: "${work.name}" is inactive. Activate it in Work Master or pick another work.`) };
+            }
+            stored.push({ workId: work._id, name: work.name });
+        }
+        return { steps: stored };
     } catch (err) {
         throw err;
     }
@@ -234,7 +294,7 @@ const fetchFlows = async (vendorId, companyMasterData, { page, limit, search, st
 
         const { documents, total } = listResult.meta;
         return common.returnResult(true, 200, 'Flows fetched successfully', {
-            flows: documents,
+            flows: await withStepWorks(vendorId, documents),
             pagination: {
                 total,
                 page: listResult.meta.page,
@@ -262,7 +322,8 @@ const fetchFlowById = async (vendorId, id) => {
     try {
         const flow = await findLiveFlow(vendorId, id);
         if (!flow) return common.returnResult(false, 404, 'Flow not found.');
-        return common.returnResult(true, 200, 'Flow fetched successfully', { flow });
+        const [withWorks] = await withStepWorks(vendorId, [flow]);
+        return common.returnResult(true, 200, 'Flow fetched successfully', { flow: withWorks });
     } catch (err) {
         throw err;
     }
@@ -291,6 +352,9 @@ const createFlow = async (vendorId, companyMasterData, { name, code, description
                 const used = await precedenceService.countLive(FlowMaster, scope);
                 if (limit !== null && used >= limit) return limitReachedResult(limit);
 
+                const resolvedSteps = await resolveSteps(vendorId, steps);
+                if (resolvedSteps.result) return resolvedSteps.result;
+
                 const position = precedenceService.insertPosition(precedence, used);
                 await precedenceService.openGap(FlowMaster, scope, position);
 
@@ -304,7 +368,7 @@ const createFlow = async (vendorId, companyMasterData, { name, code, description
                     description,
                     precedence: position,
                     isDefault: false,
-                    steps: toStoredSteps(steps),
+                    steps: resolvedSteps.steps,
                     status: 'A',
                     createdBy: userId || null,
                     activeMarkedBy: userId || null,
@@ -323,7 +387,7 @@ const createFlow = async (vendorId, companyMasterData, { name, code, description
                     await makeDefault(vendorId, flowId, userId);
                 }
 
-                const flow = await findLiveFlow(vendorId, flowId);
+                const [flow] = await withStepWorks(vendorId, [await findLiveFlow(vendorId, flowId)]);
                 return common.returnResult(true, 201, 'Flow created successfully', { flow });
             } catch (err) {
                 throw err;
@@ -348,7 +412,7 @@ const updateFlow = async (vendorId, id, { name, code, description, precedence, i
 
         return await precedenceService.withScopeLocks(vendorId, [lockOf(vendorId)], async () => {
             try {
-                const current = await findLiveFlow(vendorId, id, { _id: 1, precedence: 1, isDefault: 1, status: 1 });
+                const current = await findLiveFlow(vendorId, id, { _id: 1, precedence: 1, isDefault: 1, status: 1, steps: 1 });
                 if (!current) return common.returnResult(false, 404, 'Flow not found.');
                 if (isDefault && !current.isDefault && current.status !== 'A') {
                     return common.returnResult(false, 400, 'Activate this flow before making it the default.');
@@ -356,10 +420,12 @@ const updateFlow = async (vendorId, id, { name, code, description, precedence, i
 
                 const duplicate = await findDuplicate(vendorId, nameKey, code, name, code, id);
                 if (duplicate) return duplicate;
+                const resolvedSteps = await resolveSteps(vendorId, steps, current.steps);
+                if (resolvedSteps.result) return resolvedSteps.result;
 
                 const updated = await settle(FlowMaster.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, code, codeKey: code, description, steps: toStoredSteps(steps), updatedBy: userId || null } },
+                    { $set: { name, nameKey, code, codeKey: code, description, steps: resolvedSteps.steps, updatedBy: userId || null } },
                     { runValidators: true }
                 ));
                 if (updated.error) {
@@ -373,7 +439,7 @@ const updateFlow = async (vendorId, id, { name, code, description, precedence, i
                     await precedenceService.moveTo(FlowMaster, scopeOf(vendorId), current, precedence, userId);
                 }
 
-                const flow = await findLiveFlow(vendorId, id);
+                const [flow] = await withStepWorks(vendorId, [await findLiveFlow(vendorId, id)]);
                 return common.returnResult(true, 200, 'Flow updated successfully', { flow });
             } catch (err) {
                 throw err;
@@ -513,7 +579,21 @@ const deleteFlow = async (vendorId, id, userId) => {
     }
 };
 
+// Live works for the steps picker, in the vendor's order: active ones can be
+// picked; inactive ones only show for steps that already have them.
+const fetchWorkOptions = async (vendorId) => {
+    try {
+        const works = await WorkMaster.find({ vendorId, status: { $in: LIVE_STATUSES } }, { name: 1, workLocation: 1, status: 1 })
+            .sort({ precedence: 1, _id: 1 })
+            .lean();
+        return common.returnResult(true, 200, 'Works fetched successfully', { works });
+    } catch (err) {
+        throw err;
+    }
+};
+
 export default {
+    fetchWorkOptions,
     fetchUsage,
     fetchFlows,
     fetchFlowById,

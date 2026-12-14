@@ -44,6 +44,31 @@ export const HistoryIcon = () => (
   <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-2.64-6.36M21 3v4.5h-4.5" /></Svg>
 );
 
+// Work: a briefcase (open an order's work), an arrow out of a box (hand
+// over / give out), an arrow into a tray (receive / done), two arrows
+// (reassign), a cross in a circle (cancel), a truck (deliver), a back arrow (undo).
+export const WorkIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M20.25 14.15v4.25c0 1.094-.787 2.036-1.872 2.18-2.087.277-4.216.42-6.378.42s-4.291-.143-6.378-.42c-1.085-.144-1.872-1.086-1.872-2.18v-4.25m16.5 0a2.18 2.18 0 00.75-1.661V8.706c0-1.081-.768-2.015-1.837-2.175a48.114 48.114 0 00-3.413-.387m4.5 8.006c-.194.165-.42.295-.673.38A23.978 23.978 0 0112 15.75c-2.648 0-5.195-.429-7.577-1.22a2.016 2.016 0 01-.673-.38m0 0A2.18 2.18 0 013 12.489V8.706c0-1.081.768-2.015 1.837-2.175a48.111 48.111 0 013.413-.387m7.5 0V5.25A2.25 2.25 0 0013.5 3h-3a2.25 2.25 0 00-2.25 2.25v.894m7.5 0a48.667 48.667 0 00-7.5 0" /></Svg>
+);
+export const GiveIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15m0-3l-3-3m0 0l-3 3m3-3V15" /></Svg>
+);
+export const ReceiveIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M9 12l3 3m0 0l3-3m-3 3V2.25" /></Svg>
+);
+export const ReassignIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" /></Svg>
+);
+export const CancelIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></Svg>
+);
+export const DeliverIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M8.25 18.75a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h6m-9 0H3.375a1.125 1.125 0 01-1.125-1.125V14.25m17.25 4.5a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m3 0h1.125c.621 0 1.129-.504 1.09-1.124a17.902 17.902 0 00-3.213-9.193 2.056 2.056 0 00-1.58-.86H14.25M16.5 18.75h-2.25m0-11.177v-.958c0-.568-.422-1.048-.987-1.106a48.554 48.554 0 00-10.026 0 1.106 1.106 0 00-.987 1.106v7.635m12-6.677v6.677m0 4.5v-4.5m0 0h-12" /></Svg>
+);
+export const UndoIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" /></Svg>
+);
+
 const ICONS_BY_LABEL = {
   edit: EditIcon,
   delete: DeleteIcon,
@@ -60,6 +85,20 @@ const ICONS_BY_LABEL = {
   'adjust stock': AdjustIcon,
   history: HistoryIcon,
   'stock history': HistoryIcon,
+  work: WorkIcon,
+  'assign work': WorkIcon,
+  'work & delivery': WorkIcon,
+  'hand over': GiveIcon,
+  'give out': GiveIcon,
+  start: GiveIcon,
+  receive: ReceiveIcon,
+  'mark done': ReceiveIcon,
+  'record return': ReceiveIcon,
+  reassign: ReassignIcon,
+  cancel: CancelIcon,
+  'cancel work': CancelIcon,
+  deliver: DeliverIcon,
+  undo: UndoIcon,
 };
 
 export const getActionIcon = (label) => {

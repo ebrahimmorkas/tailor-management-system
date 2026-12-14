@@ -28,9 +28,17 @@ const withinStepsHardMax = (steps) => {
     }
 };
 
-// One step of a flow: the name the vendor typed (e.g. "Cutting"). Its
-// position is its index in Flow.steps.
+// One step of a flow: a Work Master work (Cutting, Stitching, ...). Its
+// position is its index in Flow.steps. `name` is the work's name when the
+// step was saved - kept for steps written before steps were linked to works
+// (workId null: "not linked", the vendor must pick the work again) and as a
+// fallback label when the work is later deleted.
 const flowStepSchema = new mongoose.Schema({
+    workId: {
+        type: mongoose.Types.ObjectId,
+        ref: 'WorkMaster',
+        default: null
+    },
     name: {
         type: String,
         required: true,
@@ -137,6 +145,11 @@ flowMasterSchema.index(
 flowMasterSchema.index(
     { vendorId: 1 },
     { unique: true, partialFilterExpression: { isDefault: true }, name: 'vendorId_1_default_flow' }
+);
+// "Which flows use this work" (Work Master delete / warnings).
+flowMasterSchema.index(
+    { vendorId: 1, 'steps.workId': 1 },
+    { partialFilterExpression: { 'steps.workId': { $type: 'objectId' } } }
 );
 // Listing in the vendor's order, and the precedence shifts.
 flowMasterSchema.index({ vendorId: 1, status: 1, precedence: 1 });

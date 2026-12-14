@@ -20,6 +20,14 @@ import { auditFields } from './common/auditFields.js';
 |                                   roll (empty when stock is not tracked)
 |                        customer - the customer's own cloth: no charge,
 |                                   meters only for reference
+|       sets[].key     stable id of the set (kept across edits) - what work
+|                      assignments and deliveries point at
+|     flow             the Flow Master flow the cloth follows (its works in
+|                      order, copied in) - work may still be done out of order
+|   workStage          where the order is: PENDING (no work given yet),
+|                      IN_WORK, READY (every piece through its works),
+|                      DELIVERED (every piece handed to the customer)
+|   deliveries[]       pieces handed to the customer, a few at a time
 */
 
 export const ORDER_NUMBER_MAX_LENGTH = 20;
@@ -27,6 +35,13 @@ export const ORDER_NUMBER_MAX_LENGTH = 20;
 // platform owner has not set them (null = unlimited is set explicitly).
 export const ORDERS_LIMIT_WHEN_MISSING = 0;
 export const FABRIC_SOURCES = Object.freeze(['shop', 'customer']);
+export const ORDER_WORK_STAGES = Object.freeze({ PENDING: 'PENDING', IN_WORK: 'IN_WORK', READY: 'READY', DELIVERED: 'DELIVERED' });
+export const ORDER_WORK_STAGE_VALUES = Object.values(ORDER_WORK_STAGES);
+export const SET_KEY_MAX_LENGTH = 32;
+export const DELIVERY_NOTE_MAX_LENGTH = 300;
+// Hard caps that stop an oversized document - far above real use.
+export const ORDER_DELIVERIES_MAX = 200;
+export const DELIVERY_LINES_MAX = 500;
 
 const money = { type: Number, min: 0, required: true };
 const nullableMoney = { type: Number, min: 0, default: null };
@@ -73,6 +88,8 @@ const fabricLineSchema = new mongoose.Schema({
 }, { _id: false });
 
 const measurementSetSchema = new mongoose.Schema({
+    // Stable id of the set within its block (random, never reused).
+    key: { type: String, maxlength: SET_KEY_MAX_LENGTH, default: null },
     quantity: { type: Number, min: 1, required: true },
     description: { type: String, default: null },
     measurements: { type: [measurementValueSchema], default: [] },
@@ -98,9 +115,41 @@ const blockSchema = new mongoose.Schema({
     sets: { type: [measurementSetSchema], default: [] }
 }, { _id: false });
 
+const flowStepSchema = new mongoose.Schema({
+    workId: { type: mongoose.Types.ObjectId, ref: 'WorkMaster', required: true },
+    name: { type: String, required: true }
+}, { _id: false });
+
+// The flow a cloth follows, copied in when it is chosen: later changes to the
+// flow in Flow Master do not change an order already in work.
+const itemFlowSchema = new mongoose.Schema({
+    flowId: { type: mongoose.Types.ObjectId, ref: 'FlowMaster', required: true },
+    name: { type: String, required: true },
+    steps: { type: [flowStepSchema], default: [] }
+}, { _id: false });
+
+const deliveryLineSchema = new mongoose.Schema({
+    clothTypeId: { type: mongoose.Types.ObjectId, required: true },
+    subTypeId: { type: mongoose.Types.ObjectId, default: null },
+    setKey: { type: String, required: true, maxlength: SET_KEY_MAX_LENGTH },
+    pieces: { type: Number, min: 1, required: true }
+}, { _id: false });
+
+const deliverySchema = new mongoose.Schema({
+    date: { type: Date, required: true },
+    pieces: { type: Number, min: 1, required: true },
+    note: { type: String, maxlength: DELIVERY_NOTE_MAX_LENGTH, default: null },
+    lines: { type: [deliveryLineSchema], default: [] },
+    recordedBy: { type: mongoose.Types.ObjectId, default: null },
+    recordedByName: { type: String, default: null },
+    recordedAt: { type: Date, required: true }
+}, { _id: false });
+
 const itemSchema = new mongoose.Schema({
     clothTypeId: { type: mongoose.Types.ObjectId, ref: 'ClothType', required: true },
     clothTypeName: { type: String, required: true },
+    // null = no flow: any work, in any order.
+    flow: { type: itemFlowSchema, default: null },
     includeEmbroidery: { type: Boolean, default: false },
     includeMakkhi: { type: Boolean, default: false },
     quantity: { type: Number, min: 1, required: true },
@@ -135,6 +184,16 @@ const orderSchema = new mongoose.Schema({
     totalQuantity: { type: Number, min: 1, required: true },
     totalAmount: money,
 
+    // --- Work and delivery (services/workAssignmentService.js) ---------------
+    workStage: { type: String, enum: ORDER_WORK_STAGE_VALUES, default: ORDER_WORK_STAGES.PENDING },
+    deliveredQuantity: { type: Number, min: 0, default: 0 },
+    deliveredAt: { type: Date, default: null },
+    deliveries: {
+        type: [deliverySchema],
+        default: [],
+        validate: { validator: (list) => list.length <= ORDER_DELIVERIES_MAX, message: `An order can have at most ${ORDER_DELIVERIES_MAX} deliveries.` }
+    },
+
     ...auditFields
 }, {
     timestamps: true
@@ -143,6 +202,8 @@ const orderSchema = new mongoose.Schema({
 orderSchema.index({ vendorId: 1, orderNumber: 1 }, { unique: true });
 orderSchema.index({ vendorId: 1, status: 1, orderDate: -1 });
 orderSchema.index({ vendorId: 1, customerId: 1, orderDate: -1 });
+// Dashboard / orders list by work stage.
+orderSchema.index({ vendorId: 1, status: 1, workStage: 1, orderDate: -1 });
 // Orders list sorted by amount.
 orderSchema.index({ vendorId: 1, status: 1, totalAmount: -1 });
 

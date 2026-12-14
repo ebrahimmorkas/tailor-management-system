@@ -100,6 +100,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   const isEdit = !!orderId;
   const navigate = useNavigate();
   const access = useModuleAccess('ORDERS');
+  const canGiveWork = useModuleAccess('WORK_ASSIGNMENT').can('create');
   const canCreate = access.can(isEdit ? 'edit' : 'create');
   const canViewList = access.can('view');
   const toast = useToast();
@@ -466,7 +467,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       }
       const result = await api.createOrder(payload);
       rollsCache.current.clear();
-      setLastSaved({ orderNumber: result.orderNumber, totalAmount: result.totalAmount });
+      setLastSaved({ _id: result._id, orderNumber: result.orderNumber, totalAmount: result.totalAmount });
       resetForm();
       toast.success(`Order ${result.orderNumber} saved.`);
       // Fresh fabric stock for the next order.
@@ -662,6 +663,13 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       {lastSaved && (
         <Alert variant="success" title={`Order ${lastSaved.orderNumber} saved`} dismissible onDismiss={() => setLastSaved(null)}>
           Total {formatAmount(Math.round(lastSaved.totalAmount * 100))}. The form is ready for the next order.
+          {canGiveWork && lastSaved._id && (
+            <div className="mt-2">
+              <Button size="sm" variant="success" onClick={() => navigate(`${basePath}/${encodeURIComponent(lastSaved._id)}/work`)}>
+                Give its work now
+              </Button>
+            </div>
+          )}
         </Alert>
       )}
 

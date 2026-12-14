@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import * as api from '../api/ordersApi';
 import useOrderActions from '../hooks/useOrderActions';
 import DeleteOrderDialog from '../components/DeleteOrderDialog';
@@ -16,6 +16,7 @@ import UsageBar from '../../../../components/common/UsageBar';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 import { formatPrice } from '../../../../utils/price';
+import { ORDER_STAGES, stageOf } from '../../workAssignment/constants/workAssignment';
 
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Newest first' },
@@ -37,7 +38,13 @@ const SEARCH_MODE_OPTIONS = [
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 
-const DEFAULT_FILTERS = { search: '', searchMode: 'startsWith', status: 'all', sortBy: 'newest', fromDate: null, toDate: null };
+const DEFAULT_FILTERS = { search: '', searchMode: 'startsWith', status: 'all', workStage: 'all', sortBy: 'newest', fromDate: null, toDate: null };
+const WORK_STAGE_OPTIONS = [{ value: 'all', label: 'Any stage' }, ...ORDER_STAGES.map((s) => ({ value: s.value, label: s.label }))];
+// ?workStage=READY (e.g. from the dashboard) starts the list filtered.
+const filtersFromUrl = (params) => {
+  const stage = params.get('workStage');
+  return ORDER_STAGES.some((s) => s.value === stage) ? { ...DEFAULT_FILTERS, workStage: stage } : DEFAULT_FILTERS;
+};
 const SEARCH_DEBOUNCE_MS = 300;
 const SEARCH_MAX_LENGTH = 100;
 
@@ -52,6 +59,17 @@ const StatusBadge = ({ status }) => (
 );
 
 // Name, then phone / bill number underneath.
+// Where the order's work is: Work not given / In work / Ready / Delivered (+ "2/5" while partly delivered).
+const WorkStageBadge = ({ row }) => {
+  const stage = stageOf(row.workStage);
+  const partly = row.deliveredQuantity > 0 && row.deliveredQuantity < row.totalQuantity;
+  return (
+    <Badge variant={stage.badge} size="sm">
+      {stage.label}{partly ? ` · ${row.deliveredQuantity}/${row.totalQuantity} delivered` : ''}
+    </Badge>
+  );
+};
+
 const CustomerCell = ({ customer }) => {
   if (!customer?.name && !customer?.billNumber && !customer?.phoneNumber) return dash;
   const details = [customer.phoneNumber, customer.billNumber && `Bill ${customer.billNumber}`].filter(Boolean).join(' · ');
@@ -76,8 +94,10 @@ const CustomerCell = ({ customer }) => {
  */
 const OrdersPage = ({ basePath }) => {
   const access = useModuleAccess('ORDERS');
+  const workAccess = useModuleAccess('WORK_ASSIGNMENT');
   const navigate = useNavigate();
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [searchParams] = useSearchParams();
+  const [filters, setFilters] = useState(() => filtersFromUrl(searchParams));
   const [searchInput, setSearchInput] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -113,6 +133,7 @@ const OrdersPage = ({ basePath }) => {
           search: filters.search,
           searchMode: filters.search ? filters.searchMode : undefined,
           status: filters.status,
+          workStage: filters.workStage,
           sortBy: filters.sortBy,
           fromDate: filters.fromDate ? startOfDay(filters.fromDate).toISOString() : undefined,
           toDate: filters.toDate ? endOfDay(filters.toDate).toISOString() : undefined,
@@ -157,7 +178,7 @@ const OrdersPage = ({ basePath }) => {
     setPage(1);
   };
 
-  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
+  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.workStage !== 'all' || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination, stockTracked } = data;
   // canWrite: the vendor may change orders at all; access: what this user may do.
   const canCreate = canWrite && access.can('create');
@@ -182,10 +203,12 @@ const OrdersPage = ({ basePath }) => {
     { key: 'totalQuantity', label: 'Total qty', width: '100px', align: 'right', render: (row) => <span className="tabular-nums">{row.totalQuantity}</span> },
     { key: 'totalAmount', label: 'Total amount', width: '140px', align: 'right', render: (row) => <span className="font-medium tabular-nums text-gray-900">{amountText(row.totalAmount)}</span> },
     { key: 'status', label: 'Status', width: '110px', render: (row) => <StatusBadge status={row.status} /> },
+    { key: 'workStage', label: 'Work', width: '130px', render: (row) => <WorkStageBadge row={row} /> },
   ];
 
   const rowActions = [
     { label: 'View', variant: 'ghost', onClick: openOrder },
+    workAccess.can('view') && { label: 'Work & delivery', variant: 'ghost', onClick: (row) => navigate(orderUrl(row, '/work')) },
     canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => navigate(orderUrl(row, '/edit')), disabled: isBusy },
     canChangeStatus && {
       label: 'Deactivate',
@@ -252,6 +275,7 @@ const OrdersPage = ({ basePath }) => {
           </div>
           <Dropdown label="Match" options={SEARCH_MODE_OPTIONS} value={filters.searchMode} onChange={(v) => updateFilter('searchMode', v || 'startsWith')} />
           <Dropdown label="Status" options={STATUS_OPTIONS} value={filters.status} onChange={(v) => updateFilter('status', v || 'all')} />
+          <Dropdown label="Work stage" options={WORK_STAGE_OPTIONS} value={filters.workStage} onChange={(v) => updateFilter('workStage', v || 'all')} />
           <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'newest')} />
           <DatePicker
             label="Order date from"
@@ -301,7 +325,10 @@ const OrdersPage = ({ basePath }) => {
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono font-semibold text-gray-900">{row.orderNumber}</span>
-                  <StatusBadge status={row.status} />
+                  <span className="flex flex-wrap justify-end gap-1">
+                    <WorkStageBadge row={row} />
+                    <StatusBadge status={row.status} />
+                  </span>
                 </div>
                 <CustomerCell customer={row.customer} />
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-gray-600">

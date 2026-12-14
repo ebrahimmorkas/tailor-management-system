@@ -4,6 +4,35 @@ import common from '../utils/common.js';
 
 export const FEATURE_FLAG = 'isFlowMasterFeatureOn';
 
+// One step with its work as it is now:
+//   linked: false - written before steps were works; the vendor must pick
+//                   the work again (workId null)
+//   workStatus    - 'A' / 'I', or 'D' when the work was deleted
+const formatStep = (step) => {
+    try {
+        const work = step.work || null;
+        return {
+            workId: step.workId ? common.encodeId(step.workId) : null,
+            name: work?.name || step.name,
+            workLocation: work?.workLocation || null,
+            workStatus: work?.status || (step.workId ? 'D' : null),
+            linked: !!step.workId
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+// Decodes the steps' work ids; null when any is invalid.
+const decodeSteps = (steps) => {
+    try {
+        const decoded = steps.map((step) => ({ workId: common.tryDecodeId(step.workId) }));
+        return decoded.every((step) => step.workId) ? decoded : null;
+    } catch (err) {
+        throw err;
+    }
+};
+
 // Raw ids never leave the server - only the encoded _id and plain fields.
 const formatFlow = (flow) => {
     try {
@@ -15,7 +44,7 @@ const formatFlow = (flow) => {
             precedence: flow.precedence,
             isDefault: !!flow.isDefault,
             // In order: steps[0] is the first step.
-            steps: (flow.steps || []).map((step) => ({ name: step.name })),
+            steps: (flow.steps || []).map(formatStep),
             status: flow.status,
             createdAt: flow.createdAt,
             updatedAt: flow.updatedAt
@@ -82,9 +111,34 @@ const getFlowById = async (req, res) => {
     }
 };
 
+const getWorkOptions = async (req, res) => {
+    try {
+        const result = await flowMasterService.fetchWorkOptions(req.vendorId);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            works: result.meta.works.map((work) => ({
+                _id: common.encodeId(work._id),
+                name: work.name,
+                workLocation: work.workLocation,
+                status: work.status
+            }))
+        });
+    } catch (error) {
+        logger.logException('flowMasterController: getWorkOptions - Exception while fetching works', { error });
+    }
+};
+
+const INVALID_STEPS_MESSAGE = 'A work picked for a step is invalid. Pick the works again and save.';
+
 const createFlow = async (req, res) => {
     try {
-        const result = await flowMasterService.createFlow(req.vendorId, req.companyMasterData, req.body, req.user._id);
+        const steps = decodeSteps(req.body.steps);
+        if (!steps) {
+            return common.sendError(res, 400, INVALID_STEPS_MESSAGE);
+        }
+        const result = await flowMasterService.createFlow(req.vendorId, req.companyMasterData, { ...req.body, steps }, req.user._id);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -100,7 +154,11 @@ const updateFlow = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid flow id.');
         }
-        const result = await flowMasterService.updateFlow(req.vendorId, id, req.body, req.user._id, req.companyMasterData);
+        const steps = decodeSteps(req.body.steps);
+        if (!steps) {
+            return common.sendError(res, 400, INVALID_STEPS_MESSAGE);
+        }
+        const result = await flowMasterService.updateFlow(req.vendorId, id, { ...req.body, steps }, req.user._id, req.companyMasterData);
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -182,6 +240,7 @@ const deleteFlow = async (req, res) => {
 };
 
 export default {
+    getWorkOptions,
     getFlows,
     getFlowUsage,
     getFlowById,

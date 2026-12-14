@@ -25,6 +25,8 @@ import flowMasterRoutes from './routes/flowMasterRoutes.js';
 import usersRoutes from './routes/usersRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import workMasterRoutes from './routes/workMasterRoutes.js';
+import workAssignmentRoutes from './routes/workAssignmentRoutes.js';
+import myWorkRoutes from './routes/myWorkRoutes.js';
 
 const app = express();
 
@@ -136,6 +138,8 @@ app.use('/api/flow-master', flowMasterRoutes);
 app.use('/api/users', usersRoutes);
 app.use('/api/orders', orderRoutes);
 app.use('/api/work-master', workMasterRoutes);
+app.use('/api/work-assignments', workAssignmentRoutes);
+app.use('/api/my-work', myWorkRoutes);
 
 // Must stay after every route.
 app.use(notFound);

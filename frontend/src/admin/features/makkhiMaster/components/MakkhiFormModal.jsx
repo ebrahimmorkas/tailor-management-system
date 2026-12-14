@@ -26,19 +26,19 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit a makkhi: name, code, price, optional description and position
- * (precedence). The backend sanitizes and validates again; this only catches
+ * Create / edit a makkhi: name, code, price, optional description and
+ * precedence. The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.makkhi - the one being edited, or null to create
- * @param {number} props.total - records in the list now (for the position hint)
+ * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
  * @param {(values: { name, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onSubmit, onClose }) => {
+const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!makkhi;
   const [name, setName] = useState(makkhi?.name || '');
   const [code, setCode] = useState(makkhi?.code || '');
@@ -69,8 +69,8 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     if (values.description.length > MAKKHI_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${MAKKHI_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
-    const positionProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '');
-    if (positionProblem) found.precedence = positionProblem;
+    const precedenceProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '');
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return found;
   };
 
@@ -86,8 +86,8 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    const unchangedPosition = isEdit && Number(precedence) === makkhi.precedence;
-    if (isEdit && unchangedPosition && values.name === makkhi.name && values.code === makkhi.code
+    const unchangedPrecedence = isEdit && Number(precedence) === makkhi.precedence;
+    if (isEdit && unchangedPrecedence && values.name === makkhi.name && values.code === makkhi.code
       && priceTextToNumber(price) === (makkhi.price ?? null)
       && values.description === (makkhi.description || '') && sameImages(images, makkhi.images)) {
       onClose();
@@ -97,9 +97,9 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
     setSaving(true);
     const hasNewImages = images.some((item) => item.file);
     setProgress(hasNewImages ? 0 : null);
-    // Edit: only send a changed position (missing = keep its place).
+    // Edit: only send a changed precedence (missing = keep its place).
     const result = await onSubmit(
-      { ...values, price: priceTextToNumber(price), precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, price: priceTextToNumber(price), precedence: unchangedPrecedence ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -227,7 +227,7 @@ const MakkhiFormModal = ({ makkhi, total, imageRules, canSetPosition = true, onS
             clearError('images');
           }}
         />
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="makkhi-precedence"
             value={precedence}

@@ -395,7 +395,7 @@ const FlowMasterPage = () => {
       {formState.open && (
         <FlowFormModal
           key={formState.flow?._id || 'new'}
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           flow={formState.flow}
           total={usage?.used ?? 0}
           maxSteps={usage?.maxStepsPerFlow}

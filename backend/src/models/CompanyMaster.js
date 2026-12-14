@@ -14,6 +14,7 @@ import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_E
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
 import { DEFAULT_FABRICS_ALLOWED, DEFAULT_FABRIC_IMAGE_SIZE_MB, DEFAULT_FABRIC_IMAGES_ALLOWED } from './FabricMaster.js';
 import { DEFAULT_FLOWS_ALLOWED, DEFAULT_STEPS_ALLOWED_IN_FLOW, FLOW_STEPS_HARD_MAX } from './FlowMaster.js';
+import { DEFAULT_WORKS_ALLOWED } from './WorkMaster.js';
 import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
 import {
     VALID_STORAGE_AREAS,
@@ -403,30 +404,24 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Flow Master
 
-    // Designation Master
-    // No defaults on purpose: the platform owner sets both per vendor. A
-    // CompanyMaster without them = feature off and a limit of 0.
+    // Work Master
     // Off here (but on in WebsiteMaster and the module assigned) = this vendor
-    // can only READ its designations - no create / update / move / status /
-    // delete. Giving existing designations to users (Users module) still works.
-    isDesignationMasterFeatureOn: {
-        type: Boolean
+    // can only READ its works - no create / update / move / status / delete.
+    isWorkMasterFeatureOn: {
+        type: Boolean,
+        default: true
     },
-    // Most designations (active + inactive) this vendor may have. null = no limit.
-    numberOfDesignationAllowed: {
+    // Most works (active + inactive) this vendor may have. null = no limit.
+    numberOfWorksAllowed: {
         type: Number,
-        min: 0,
-        validate: {
-            validator: (value) => value === null || value === undefined || Number.isInteger(value),
-            message: 'numberOfDesignationAllowed must be a whole number.'
-        }
+        default: DEFAULT_WORKS_ALLOWED,
+        min: 0
     },
-    // End of Designation Master
+    // End of Work Master
 
     // Orders
-    // No defaults on purpose (same as Designation Master): the platform owner
-    // sets both per vendor. A CompanyMaster without them = feature off and a
-    // limit of 0.
+    // No defaults on purpose: the platform owner sets both per vendor. A
+    // CompanyMaster without them = feature off and a limit of 0.
     // Off here (but on in WebsiteMaster and the module assigned) = this vendor
     // can only READ its orders - no new order (the Create Order screen is
     // refused).

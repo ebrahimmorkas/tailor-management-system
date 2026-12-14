@@ -43,24 +43,24 @@ const rowMeters = (row) => {
 
 /**
  * Create / edit a fabric: name, code, price per meter, optional description,
- * images and position (precedence). Opening stock (full rolls per roll size,
+ * images and precedence. Opening stock (full rolls per roll size,
  * sizes from Company Settings) only when ADDING - afterwards stock changes
  * only through Fabric Stock, so every change is in its history; the edit form
  * shows it read-only. The backend sanitizes and validates again; this
  * only catches the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.fabric - the one being edited, or null to create
- * @param {number} props.total - records in the list now (for the position hint)
+ * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {number[]} props.rollSizes - the vendor's roll sizes (Company Settings), smallest first
  * @param {boolean} [props.canOpenCompanySettings] - show a link to Company Settings when there are no sizes
  * @param {boolean} [props.canOpenStock] - (edit) show a link to Fabric Stock
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
  * @param {(values, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field
  * @param {Function} props.onClose
  */
 const FabricFormModal = ({
-  fabric, total, rollSizes = [], canOpenCompanySettings = false, canOpenStock = false, imageRules, canSetPosition = true, onSubmit, onClose,
+  fabric, total, rollSizes = [], canOpenCompanySettings = false, canOpenStock = false, imageRules, canSetPrecedence = true, onSubmit, onClose,
 }) => {
   const isEdit = !!fabric;
   const [name, setName] = useState(fabric?.name || '');
@@ -121,8 +121,8 @@ const FabricFormModal = ({
     if (values.description.length > FABRIC_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${FABRIC_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
-    const positionProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '');
-    if (positionProblem) found.precedence = positionProblem;
+    const precedenceProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '');
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return found;
   };
 
@@ -143,8 +143,8 @@ const FabricFormModal = ({
     if (Object.keys(found).length > 0) return;
 
     const stock = isEdit ? undefined : toStockValues(stockRows);
-    const unchangedPosition = isEdit && Number(precedence) === fabric.precedence;
-    if (isEdit && unchangedPosition && values.name === fabric.name && values.code === fabric.code
+    const unchangedPrecedence = isEdit && Number(precedence) === fabric.precedence;
+    if (isEdit && unchangedPrecedence && values.name === fabric.name && values.code === fabric.code
       && priceTextToNumber(price) === (fabric.pricePerMeter ?? null)
       && values.description === (fabric.description || '')
       && sameImages(images, fabric.images)) {
@@ -155,9 +155,9 @@ const FabricFormModal = ({
     setSaving(true);
     const hasNewImages = images.some((item) => item.file);
     setProgress(hasNewImages ? 0 : null);
-    // Edit: only send a changed position (missing = keep its place).
+    // Edit: only send a changed precedence (missing = keep its place).
     const result = await onSubmit(
-      { ...values, pricePerMeter: priceTextToNumber(price), stock, precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, pricePerMeter: priceTextToNumber(price), stock, precedence: unchangedPrecedence ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -362,7 +362,7 @@ const FabricFormModal = ({
             clearError('images');
           }}
         />
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="fabric-precedence"
             value={precedence}

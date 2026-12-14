@@ -26,19 +26,19 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit an embroidery: name, code, price, optional description and position
- * (precedence). The backend sanitizes and validates again; this only catches
+ * Create / edit an embroidery: name, code, price, optional description and
+ * precedence. The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.embroidery - the one being edited, or null to create
- * @param {number} props.total - records in the list now (for the position hint)
+ * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
  * @param {(values: { name, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = true, onSubmit, onClose }) => {
+const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!embroidery;
   const [name, setName] = useState(embroidery?.name || '');
   const [code, setCode] = useState(embroidery?.code || '');
@@ -69,8 +69,8 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     if (values.description.length > EMBROIDERY_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${EMBROIDERY_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
-    const positionProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '');
-    if (positionProblem) found.precedence = positionProblem;
+    const precedenceProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '');
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return found;
   };
 
@@ -86,8 +86,8 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    const unchangedPosition = isEdit && Number(precedence) === embroidery.precedence;
-    if (isEdit && unchangedPosition && values.name === embroidery.name && values.code === embroidery.code
+    const unchangedPrecedence = isEdit && Number(precedence) === embroidery.precedence;
+    if (isEdit && unchangedPrecedence && values.name === embroidery.name && values.code === embroidery.code
       && priceTextToNumber(price) === (embroidery.price ?? null)
       && values.description === (embroidery.description || '') && sameImages(images, embroidery.images)) {
       onClose();
@@ -97,9 +97,9 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
     setSaving(true);
     const hasNewImages = images.some((item) => item.file);
     setProgress(hasNewImages ? 0 : null);
-    // Edit: only send a changed position (missing = keep its place).
+    // Edit: only send a changed precedence (missing = keep its place).
     const result = await onSubmit(
-      { ...values, price: priceTextToNumber(price), precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, price: priceTextToNumber(price), precedence: unchangedPrecedence ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -227,7 +227,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPosition = t
             clearError('images');
           }}
         />
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="embroidery-precedence"
             value={precedence}

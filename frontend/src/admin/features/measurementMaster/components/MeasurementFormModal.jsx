@@ -25,19 +25,19 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit a measurement: name, code, optional description and position
- * (precedence). The backend sanitizes and validates again; this only catches
+ * Create / edit a measurement: name, code, optional description and
+ * precedence. The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.measurement - the one being edited, or null to create
- * @param {number} props.total - records in the list now (for the position hint)
+ * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
  * @param {(values: { name, code, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const MeasurementFormModal = ({ measurement, total, imageRules, canSetPosition = true, onSubmit, onClose }) => {
+const MeasurementFormModal = ({ measurement, total, imageRules, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!measurement;
   const [name, setName] = useState(measurement?.name || '');
   const [code, setCode] = useState(measurement?.code || '');
@@ -65,8 +65,8 @@ const MeasurementFormModal = ({ measurement, total, imageRules, canSetPosition =
     if (values.description.length > MEASUREMENT_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${MEASUREMENT_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
-    const positionProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '');
-    if (positionProblem) found.precedence = positionProblem;
+    const precedenceProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '');
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return found;
   };
 
@@ -82,8 +82,8 @@ const MeasurementFormModal = ({ measurement, total, imageRules, canSetPosition =
     toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    const unchangedPosition = isEdit && Number(precedence) === measurement.precedence;
-    if (isEdit && unchangedPosition && values.name === measurement.name && values.code === measurement.code
+    const unchangedPrecedence = isEdit && Number(precedence) === measurement.precedence;
+    if (isEdit && unchangedPrecedence && values.name === measurement.name && values.code === measurement.code
       && values.description === (measurement.description || '') && sameImages(images, measurement.images)) {
       onClose();
       return;
@@ -92,9 +92,9 @@ const MeasurementFormModal = ({ measurement, total, imageRules, canSetPosition =
     setSaving(true);
     const hasNewImages = images.some((item) => item.file);
     setProgress(hasNewImages ? 0 : null);
-    // Edit: only send a changed position (missing = keep its place).
+    // Edit: only send a changed precedence (missing = keep its place).
     const result = await onSubmit(
-      { ...values, precedence: unchangedPosition ? '' : precedence, images },
+      { ...values, precedence: unchangedPrecedence ? '' : precedence, images },
       hasNewImages ? setProgress : undefined
     );
     setSaving(false);
@@ -202,7 +202,7 @@ const MeasurementFormModal = ({ measurement, total, imageRules, canSetPosition =
             clearError('images');
           }}
         />
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="measurement-precedence"
             value={precedence}

@@ -82,7 +82,7 @@ const MODULE_FEATURE_FLAG = {
     // Fabric Stock has no flag of its own: it lives and dies with Fabric Master.
     FABRIC_STOCK: 'isFabricMasterFeatureOn',
     FLOW_MASTER: 'isFlowMasterFeatureOn',
-    DESIGNATION_MASTER: 'isDesignationMasterFeatureOn',
+    WORK_MASTER: 'isWorkMasterFeatureOn',
     ORDERS: 'isOrderFeatureOn'
 };
 

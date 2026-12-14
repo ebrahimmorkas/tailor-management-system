@@ -23,13 +23,13 @@ import {
 //           vendor) + the user's 'view' permission
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'EMBROIDERY_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(embroideryIdParamSchema, 'params');
 // The images, sent with the form (multipart/form-data): up to this vendor's
 // CompanyMaster.numberOfImagesAllowedInEmbroidery files in "images". After
@@ -47,8 +47,8 @@ router.get('/get-embroideries', ...read, validate(listEmbroideriesQuerySchema, '
 router.get('/get-embroidery-usage', ...read, embroideryMasterController.getEmbroideryUsage);
 router.get('/get-embroidery/:id', ...read, idParam, embroideryMasterController.getEmbroideryById);
 
-router.post('/create-embroidery', ...write('create'), images, positionNeedsReorder, validate(createEmbroiderySchema, 'body'), embroideryMasterController.createEmbroidery);
-router.put('/update-embroidery/:id', ...write('edit'), idParam, images, positionNeedsReorder, validate(updateEmbroiderySchema, 'body'), embroideryMasterController.updateEmbroidery);
+router.post('/create-embroidery', ...write('create'), images, precedenceNeedsReorder, validate(createEmbroiderySchema, 'body'), embroideryMasterController.createEmbroidery);
+router.put('/update-embroidery/:id', ...write('edit'), idParam, images, precedenceNeedsReorder, validate(updateEmbroiderySchema, 'body'), embroideryMasterController.updateEmbroidery);
 router.patch('/move-embroidery/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), embroideryMasterController.moveEmbroidery);
 router.patch('/activate-embroidery/:id', ...write('changeStatus'), idParam, embroideryMasterController.activateEmbroidery);
 router.patch('/deactivate-embroidery/:id', ...write('changeStatus'), idParam, embroideryMasterController.deactivateEmbroidery);

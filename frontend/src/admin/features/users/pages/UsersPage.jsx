@@ -16,10 +16,11 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import BulkActionBar from '../../../../components/common/BulkActionBar';
 import { useToast } from '../../../../components/common/Toast';
+import { WORK_LOCATION_BADGE, workLocationLabel } from '../../workMaster/constants/workLocation';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
-const DEFAULT_FILTERS = { search: '', status: 'all', roleId: '', designationId: '', sortBy: 'newest', fromDate: null, toDate: null };
+const DEFAULT_FILTERS = { search: '', status: 'all', roleId: '', workId: '', sortBy: 'newest', fromDate: null, toDate: null };
 const SEARCH_DEBOUNCE_MS = 300;
 const CLOSED_FORM = { open: false, user: null, readOnly: false };
 const EMPTY_DATA = {
@@ -90,7 +91,7 @@ const UsersPage = () => {
           search: filters.search,
           status: filters.status,
           roleId: filters.roleId,
-          designationId: filters.designationId,
+          workId: filters.workId,
           sortBy: filters.sortBy,
           fromDate: filters.fromDate ? startOfDay(filters.fromDate).toISOString() : undefined,
           toDate: filters.toDate ? endOfDay(filters.toDate).toISOString() : undefined,
@@ -143,7 +144,7 @@ const UsersPage = () => {
     setPage(1);
   };
 
-  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || !!filters.roleId || !!filters.designationId
+  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || !!filters.roleId || !!filters.workId
     || filters.fromDate || filters.toDate;
   const { usage, pagination, canWrite, canCreate, canEdit, canDelete, canChangeStatus } = data;
   const userUsage = usage?.users || null;
@@ -155,12 +156,12 @@ const UsersPage = () => {
     () => [{ value: '', label: 'All roles' }, ...(options?.roles || []).map((role) => ({ value: role.roleId, label: role.roleName }))],
     [options]
   );
-  // Designations are shown only while Designation Master is available.
-  const designationsEnabled = !!options?.designationsEnabled;
-  const designationOptions = useMemo(
+  // Works are shown only while Work Master is available.
+  const worksEnabled = !!options?.worksEnabled;
+  const workOptions = useMemo(
     () => [
-      { value: '', label: 'All designations' },
-      ...(options?.designations || []).map((d) => ({ value: d.designationId, label: d.status === 'A' ? d.name : `${d.name} (inactive)` })),
+      { value: '', label: 'All works' },
+      ...(options?.works || []).map((d) => ({ value: d.workId, label: d.status === 'A' ? d.name : `${d.name} (inactive)` })),
     ],
     [options]
   );
@@ -266,19 +267,19 @@ const UsersPage = () => {
         </div>
       )),
     },
-    designationsEnabled && {
-      key: 'designations',
-      label: 'Designations',
-      render: (row) => (row.designations.length === 0 ? (
+    worksEnabled && {
+      key: 'works',
+      label: 'Works',
+      render: (row) => (row.works.length === 0 ? (
         <span className="text-sm text-gray-400">None</span>
       ) : (
         <div className="flex flex-wrap gap-1">
-          {row.designations.map((designation) => {
-            const inactive = designation.status !== 'A';
+          {row.works.map((work) => {
+            const inactive = work.status !== 'A';
             return (
-              <span key={designation.designationId} title={`${designation.code}${inactive ? ' · inactive' : ''}`}>
-                <Badge size="sm" variant={inactive ? 'gray' : 'purple'} outline={inactive}>
-                  {designation.name}{inactive ? ' (inactive)' : ''}
+              <span key={work.workId} title={`${workLocationLabel(work.workLocation)}${inactive ? ' · inactive' : ''}`}>
+                <Badge size="sm" variant={inactive ? 'gray' : WORK_LOCATION_BADGE[work.workLocation] || 'gray'} outline={inactive}>
+                  {work.name}{inactive ? ' (inactive)' : ''}
                 </Badge>
               </span>
             );
@@ -434,13 +435,13 @@ const UsersPage = () => {
           </div>
           <Dropdown label="Status" options={STATUS_OPTIONS} value={filters.status} onChange={(v) => updateFilter('status', v || 'all')} />
           <Dropdown label="Role" options={roleOptions} value={filters.roleId} onChange={(v) => updateFilter('roleId', v || '')} />
-          {designationsEnabled && (
+          {worksEnabled && (
             <Dropdown
-              label="Designation"
-              options={designationOptions}
-              value={filters.designationId}
-              searchable={designationOptions.length > 8}
-              onChange={(v) => updateFilter('designationId', v || '')}
+              label="Work"
+              options={workOptions}
+              value={filters.workId}
+              searchable={workOptions.length > 8}
+              onChange={(v) => updateFilter('workId', v || '')}
             />
           )}
           <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'newest')} />
@@ -456,10 +457,10 @@ const UsersPage = () => {
             minDate={filters.fromDate || undefined}
             onChange={(date) => updateFilter('toDate', date)}
           />
-          {/* With the designation filter the grid has one more cell - the
+          {/* With the work filter the grid has one more cell - the
               button then gets its own row on wide screens, aligned right. */}
-          <div className={`flex items-end ${designationsEnabled ? 'sm:col-span-2 lg:col-span-4 lg:justify-end' : ''}`}>
-            <div className={designationsEnabled ? 'w-full lg:w-48' : 'w-full'}>
+          <div className={`flex items-end ${worksEnabled ? 'sm:col-span-2 lg:col-span-4 lg:justify-end' : ''}`}>
+            <div className={worksEnabled ? 'w-full lg:w-48' : 'w-full'}>
               <Button variant="outline" onClick={clearFilters} disabled={!hasActiveFilters} fullWidth>
                 Clear filters
               </Button>

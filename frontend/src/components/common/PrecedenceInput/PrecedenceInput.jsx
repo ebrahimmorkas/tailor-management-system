@@ -2,7 +2,7 @@ import InputField from '../InputField/InputField';
 import { PRECEDENCE_MAX } from './precedence';
 
 /**
- * "Position" field for a list with a vendor-chosen order. Digits only.
+ * "Precedence" field for a list with a vendor-chosen order. Digits only.
  * Empty = let the server decide (create: last; edit: keep its place).
  *
  * @param {string} props.id
@@ -18,12 +18,12 @@ const PrecedenceInput = ({ id, value, onChange, isEdit, total, error, disabled =
   const last = isEdit ? total : (total ?? 0) + 1;
   const defaultHint = isEdit
     ? `1 = first${last ? `, ${last} = last` : ''}. The others shift to make room.`
-    : `1 = first. Leave empty to add it at the end${last ? ` (position ${last})` : ''}.`;
+    : `1 = first. Leave empty to add it at the end${last ? ` (precedence ${last})` : ''}.`;
 
   return (
     <div>
       <InputField
-        label="Position"
+        label="Precedence"
         name="precedence"
         id={id}
         inputMode="numeric"

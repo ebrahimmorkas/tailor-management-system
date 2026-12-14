@@ -266,7 +266,7 @@ const SubTypesPanel = ({ type, reloadSignal, onChanged, loadTypeOptions }) => {
         <ClothFormModal
           kind="subType"
           item={formState.subType}
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           total={usage?.used ?? 0}
           parentType={type}
           loadTypeOptions={formState.subType ? loadTypeOptions : undefined}

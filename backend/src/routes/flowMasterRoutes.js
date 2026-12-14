@@ -19,14 +19,14 @@ import {
 //           vendor) + the user's 'view' permission
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the flow goes last / keeps its place.
 // Changing the default flow counts as 'edit'.
 const MODULE = 'FLOW_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(flowIdParamSchema, 'params');
 
 const router = Router();
@@ -35,8 +35,8 @@ router.get('/get-flows', ...read, validate(listFlowsQuerySchema, 'query'), flowM
 router.get('/get-flow-usage', ...read, flowMasterController.getFlowUsage);
 router.get('/get-flow/:id', ...read, idParam, flowMasterController.getFlowById);
 
-router.post('/create-flow', ...write('create'), positionNeedsReorder, validate(createFlowSchema, 'body'), flowMasterController.createFlow);
-router.put('/update-flow/:id', ...write('edit'), idParam, positionNeedsReorder, validate(updateFlowSchema, 'body'), flowMasterController.updateFlow);
+router.post('/create-flow', ...write('create'), precedenceNeedsReorder, validate(createFlowSchema, 'body'), flowMasterController.createFlow);
+router.put('/update-flow/:id', ...write('edit'), idParam, precedenceNeedsReorder, validate(updateFlowSchema, 'body'), flowMasterController.updateFlow);
 router.patch('/set-default-flow/:id', ...write('edit'), idParam, flowMasterController.setDefaultFlow);
 router.patch('/move-flow/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), flowMasterController.moveFlow);
 router.patch('/activate-flow/:id', ...write('changeStatus'), idParam, flowMasterController.activateFlow);

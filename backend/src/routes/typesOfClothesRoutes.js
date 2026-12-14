@@ -29,7 +29,7 @@ import {
 //   read  - WebsiteMaster main + sub switch on
 //   write - main + sub switch on in both masters (vendor's main switch off =
 //           sub types are read-only too)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'TYPES_OF_CLOTHES';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
@@ -39,7 +39,7 @@ const writeTypesBase = [...base, checkFeatureAccess(TYPES_FLAG, 'write')];
 const writeTypes = (permission) => [...writeTypesBase, can(permission)];
 const readSubTypes = [...readTypes, checkFeatureAccess(SUB_TYPES_FLAG, 'read')];
 const writeSubTypes = (permission) => [...writeTypesBase, checkFeatureAccess(SUB_TYPES_FLAG, 'write'), can(permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(clothIdParamSchema, 'params');
 const moveBody = validate(moveBodySchema, 'body');
 
@@ -50,8 +50,8 @@ router.get('/get-types', ...readTypes, validate(listClothTypesQuerySchema, 'quer
 router.get('/get-type-usage', ...readTypes, clothTypeController.getTypeUsage);
 router.get('/get-type/:id', ...readTypes, idParam, clothTypeController.getTypeById);
 
-router.post('/create-type', ...writeTypes('create'), positionNeedsReorder, validate(createClothTypeSchema, 'body'), clothTypeController.createType);
-router.put('/update-type/:id', ...writeTypes('edit'), idParam, positionNeedsReorder, validate(updateClothTypeSchema, 'body'), clothTypeController.updateType);
+router.post('/create-type', ...writeTypes('create'), precedenceNeedsReorder, validate(createClothTypeSchema, 'body'), clothTypeController.createType);
+router.put('/update-type/:id', ...writeTypes('edit'), idParam, precedenceNeedsReorder, validate(updateClothTypeSchema, 'body'), clothTypeController.updateType);
 router.patch('/move-type/:id', ...writeTypes('reorder'), idParam, moveBody, clothTypeController.moveType);
 router.patch('/activate-type/:id', ...writeTypes('changeStatus'), idParam, clothTypeController.activateType);
 router.patch('/deactivate-type/:id', ...writeTypes('changeStatus'), idParam, clothTypeController.deactivateType);
@@ -63,8 +63,8 @@ router.get('/get-sub-types', ...readSubTypes, validate(listClothSubTypesQuerySch
 router.get('/get-sub-type-usage', ...readSubTypes, validate(clothSubTypeUsageQuerySchema, 'query'), clothSubTypeController.getSubTypeUsage);
 router.get('/get-sub-type/:id', ...readSubTypes, idParam, clothSubTypeController.getSubTypeById);
 
-router.post('/create-sub-type', ...writeSubTypes('create'), positionNeedsReorder, validate(createClothSubTypeSchema, 'body'), clothSubTypeController.createSubType);
-router.put('/update-sub-type/:id', ...writeSubTypes('edit'), idParam, positionNeedsReorder, validate(updateClothSubTypeSchema, 'body'), clothSubTypeController.updateSubType);
+router.post('/create-sub-type', ...writeSubTypes('create'), precedenceNeedsReorder, validate(createClothSubTypeSchema, 'body'), clothSubTypeController.createSubType);
+router.put('/update-sub-type/:id', ...writeSubTypes('edit'), idParam, precedenceNeedsReorder, validate(updateClothSubTypeSchema, 'body'), clothSubTypeController.updateSubType);
 router.patch('/move-sub-type/:id', ...writeSubTypes('reorder'), idParam, moveBody, clothSubTypeController.moveSubType);
 router.patch('/activate-sub-type/:id', ...writeSubTypes('changeStatus'), idParam, clothSubTypeController.activateSubType);
 router.patch('/deactivate-sub-type/:id', ...writeSubTypes('changeStatus'), idParam, clothSubTypeController.deactivateSubType);

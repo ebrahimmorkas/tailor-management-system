@@ -381,7 +381,7 @@ const MakkhiMasterPage = () => {
 
       {formState.open && (
         <MakkhiFormModal
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           key={formState.makkhi?._id || 'new'}
           makkhi={formState.makkhi}
           total={usage?.used ?? 0}

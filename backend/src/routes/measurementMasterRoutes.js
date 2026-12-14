@@ -23,13 +23,13 @@ import {
 //           vendor) + the user's 'view' permission
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'MEASUREMENT_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(measurementIdParamSchema, 'params');
 // The images, sent with the form (multipart/form-data): up to this vendor's
 // CompanyMaster.numberOfImagesAllowedInMeasurement files in "images". After
@@ -47,8 +47,8 @@ router.get('/get-measurements', ...read, validate(listMeasurementsQuerySchema, '
 router.get('/get-measurement-usage', ...read, measurementMasterController.getMeasurementUsage);
 router.get('/get-measurement/:id', ...read, idParam, measurementMasterController.getMeasurementById);
 
-router.post('/create-measurement', ...write('create'), images, positionNeedsReorder, validate(createMeasurementSchema, 'body'), measurementMasterController.createMeasurement);
-router.put('/update-measurement/:id', ...write('edit'), idParam, images, positionNeedsReorder, validate(updateMeasurementSchema, 'body'), measurementMasterController.updateMeasurement);
+router.post('/create-measurement', ...write('create'), images, precedenceNeedsReorder, validate(createMeasurementSchema, 'body'), measurementMasterController.createMeasurement);
+router.put('/update-measurement/:id', ...write('edit'), idParam, images, precedenceNeedsReorder, validate(updateMeasurementSchema, 'body'), measurementMasterController.updateMeasurement);
 router.patch('/move-measurement/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), measurementMasterController.moveMeasurement);
 router.patch('/activate-measurement/:id', ...write('changeStatus'), idParam, measurementMasterController.activateMeasurement);
 router.patch('/deactivate-measurement/:id', ...write('changeStatus'), idParam, measurementMasterController.deactivateMeasurement);

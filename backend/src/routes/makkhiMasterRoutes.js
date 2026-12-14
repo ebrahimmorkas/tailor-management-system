@@ -23,13 +23,13 @@ import {
 //           vendor) + the user's 'view' permission
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'MAKKHI_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(makkhiIdParamSchema, 'params');
 // The images, sent with the form (multipart/form-data): up to this vendor's
 // CompanyMaster.numberOfImagesAllowedInMakkhi files in "images". After
@@ -47,8 +47,8 @@ router.get('/get-makkhis', ...read, validate(listMakkhisQuerySchema, 'query'), m
 router.get('/get-makkhi-usage', ...read, makkhiMasterController.getMakkhiUsage);
 router.get('/get-makkhi/:id', ...read, idParam, makkhiMasterController.getMakkhiById);
 
-router.post('/create-makkhi', ...write('create'), images, positionNeedsReorder, validate(createMakkhiSchema, 'body'), makkhiMasterController.createMakkhi);
-router.put('/update-makkhi/:id', ...write('edit'), idParam, images, positionNeedsReorder, validate(updateMakkhiSchema, 'body'), makkhiMasterController.updateMakkhi);
+router.post('/create-makkhi', ...write('create'), images, precedenceNeedsReorder, validate(createMakkhiSchema, 'body'), makkhiMasterController.createMakkhi);
+router.put('/update-makkhi/:id', ...write('edit'), idParam, images, precedenceNeedsReorder, validate(updateMakkhiSchema, 'body'), makkhiMasterController.updateMakkhi);
 router.patch('/move-makkhi/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), makkhiMasterController.moveMakkhi);
 router.patch('/activate-makkhi/:id', ...write('changeStatus'), idParam, makkhiMasterController.activateMakkhi);
 router.patch('/deactivate-makkhi/:id', ...write('changeStatus'), idParam, makkhiMasterController.deactivateMakkhi);

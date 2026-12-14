@@ -290,13 +290,9 @@ export const FlowIcon = (props) => (
   </svg>
 );
 
-// An ID badge on a lanyard (a staff member's job title).
-export const DesignationIcon = (props) => (
+// A wrench (a job / work done on a garment).
+export const WorkIcon = (props) => (
   <svg {...base} {...props}>
-    <path d="M9.5 3.75h5" />
-    <path d="M12 3.75v2.5" />
-    <rect x="5.25" y="6.25" width="13.5" height="14" rx="2" />
-    <circle cx="12" cy="11.25" r="2" />
-    <path d="M8.75 16.75c.6-1.5 1.8-2.25 3.25-2.25s2.65.75 3.25 2.25" />
+    <path d="M14.7 6.3a4 4 0 00-5.4 5.1L3.75 16.95a1.75 1.75 0 002.47 2.47l5.55-5.55a4 4 0 005.1-5.4l-2.37 2.37-2.12-.53-.53-2.12 2.37-2.37z" />
   </svg>
 );

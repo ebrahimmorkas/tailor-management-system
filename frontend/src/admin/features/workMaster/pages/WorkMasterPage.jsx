@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import * as designationApi from '../api/designationMasterApi';
-import DesignationFormModal from '../components/DesignationFormModal';
+import * as workApi from '../api/workMasterApi';
+import WorkFormModal from '../components/WorkFormModal';
+import { WORK_LOCATION_OPTIONS, WORK_LOCATION_BADGE, workLocationLabel } from '../constants/workLocation';
 import UsageBar from '../../../../components/common/UsageBar';
 import Table from '../../../../components/common/tables/table';
 import Pagination from '../../../../components/common/Pagination/Pagination';
@@ -23,8 +24,6 @@ const SORT_OPTIONS = [
   { value: 'oldest', label: 'Oldest first' },
   { value: 'nameAsc', label: 'Name (A–Z)' },
   { value: 'nameDesc', label: 'Name (Z–A)' },
-  { value: 'codeAsc', label: 'Code (A–Z)' },
-  { value: 'codeDesc', label: 'Code (Z–A)' },
   { value: 'recentlyUpdated', label: 'Recently updated' },
 ];
 
@@ -34,34 +33,36 @@ const STATUS_OPTIONS = [
   { value: 'I', label: 'Inactive' },
 ];
 
+const LOCATION_FILTER_OPTIONS = [{ value: 'all', label: 'In House & Out House' }, ...WORK_LOCATION_OPTIONS];
+
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 
-const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
+const DEFAULT_FILTERS = { search: '', status: 'all', workLocation: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
 const SEARCH_DEBOUNCE_MS = 300;
 
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
 const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
-// The two confirmations that first look up who holds the designation.
+// The two confirmations that first look up who has the work.
 const CONFIRM = {
   deactivate: {
-    title: 'Deactivate designation',
+    title: 'Deactivate work',
     button: 'Deactivate',
     busyText: 'Deactivating…',
     variant: 'primary',
     intro: (row) => (
-      <>Deactivate <span className="font-semibold">“{row.name}”</span> ({row.code})? It can no longer be given to users until you activate it again.</>
+      <>Deactivate <span className="font-semibold">“{row.name}”</span>? It can no longer be given to users until you activate it again.</>
     ),
     consequence: 'keep it, shown as inactive.',
     tone: 'warning',
   },
   delete: {
-    title: 'Delete designation',
+    title: 'Delete work',
     button: 'Delete',
     busyText: 'Deleting…',
     variant: 'danger',
     intro: (row) => (
-      <>Delete <span className="font-semibold">“{row.name}”</span> ({row.code})? This frees one slot of your designation limit, its name and code can be used again, and the designations below it move up one place.</>
+      <>Delete <span className="font-semibold">“{row.name}”</span>? This frees one slot of your work limit, its name can be used again, and the works below it move up one place.</>
     ),
     consequence: 'will lose it - it is removed from them.',
     tone: 'danger',
@@ -69,16 +70,16 @@ const CONFIRM = {
 };
 
 /**
- * Designation Master: the job titles of this vendor's staff (name, code,
- * description). List (server-side search on name + code / status / sort /
- * created-date range / pagination), usage against the plan limit, add / edit
- * / move / activate / deactivate / delete. Deactivate and delete first show
- * who holds the designation (users keep an inactive one; a deleted one is
- * removed from them). Write actions are hidden when the backend reports
- * canWrite: false (vendor's feature switched off - read only).
+ * Work Master: the works this vendor does on a garment (name, description,
+ * In House / Out House). List (server-side search / status / location /
+ * sort / created-date range / pagination), usage against the plan limit,
+ * add / edit / move / activate / deactivate / delete. Deactivate and delete
+ * first show which users have the work (users keep an inactive one; a
+ * deleted one is removed from them). Write actions are hidden when the
+ * backend reports canWrite: false (read only).
  */
-const DesignationMasterPage = () => {
-  const access = useModuleAccess('DESIGNATION_MASTER');
+const WorkMasterPage = () => {
+  const access = useModuleAccess('WORK_MASTER');
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -86,11 +87,11 @@ const DesignationMasterPage = () => {
   const [pageSize, setPageSize] = useState(10);
   const [reloadKey, setReloadKey] = useState(0);
 
-  const [data, setData] = useState({ designations: [], pagination: null, usage: null, canWrite: false });
+  const [data, setData] = useState({ works: [], pagination: null, usage: null, canWrite: false });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
 
-  const [formState, setFormState] = useState({ open: false, designation: null });
+  const [formState, setFormState] = useState({ open: false, work: null });
   // { type: 'deactivate'|'delete', row, info?, loading, error? } while a confirmation is open.
   const [pendingAction, setPendingAction] = useState(null);
   const [confirming, setConfirming] = useState(false);
@@ -110,13 +111,14 @@ const DesignationMasterPage = () => {
     setLoading(true);
     setLoadError('');
 
-    designationApi
-      .getDesignations(
+    workApi
+      .getWorks(
         {
           page,
           limit: pageSize,
           search: filters.search,
           status: filters.status,
+          workLocation: filters.workLocation,
           sortBy: filters.sortBy,
           fromDate: filters.fromDate ? startOfDay(filters.fromDate).toISOString() : undefined,
           toDate: filters.toDate ? endOfDay(filters.toDate).toISOString() : undefined,
@@ -125,7 +127,7 @@ const DesignationMasterPage = () => {
       )
       .then((result) => {
         // The last row of a later page was deleted - step back a page.
-        if (result.designations.length === 0 && page > 1) {
+        if (result.works.length === 0 && page > 1) {
           setPage((p) => Math.max(1, p - 1));
           return;
         }
@@ -134,7 +136,7 @@ const DesignationMasterPage = () => {
       })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
-        setLoadError(err.message || 'Could not load designations.');
+        setLoadError(err.message || 'Could not load works.');
         setLoading(false);
       });
 
@@ -154,7 +156,8 @@ const DesignationMasterPage = () => {
     setPage(1);
   };
 
-  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
+  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.workLocation !== 'all'
+    || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination } = data;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   // canWrite: the vendor may write at all; access: what this user may do.
@@ -168,14 +171,14 @@ const DesignationMasterPage = () => {
 
   const handleSave = async (values) => {
     try {
-      if (formState.designation) {
-        await designationApi.updateDesignation(formState.designation._id, values);
-        toast.success('Designation updated.');
+      if (formState.work) {
+        await workApi.updateWork(formState.work._id, values);
+        toast.success('Work updated.');
       } else {
-        await designationApi.createDesignation(values);
-        toast.success('Designation added.');
+        await workApi.createWork(values);
+        toast.success('Work added.');
       }
-      setFormState({ open: false, designation: null });
+      setFormState({ open: false, work: null });
       reload();
       return { success: true };
     } catch (err) {
@@ -197,11 +200,11 @@ const DesignationMasterPage = () => {
     }
   };
 
-  // Opens the confirmation and looks up who holds the designation.
+  // Opens the confirmation and looks up who has the work.
   const askConfirm = (type, row) => {
     setPendingAction({ type, row, loading: true });
-    designationApi
-      .getDesignationUsers(row._id)
+    workApi
+      .getWorkUsers(row._id)
       .then((info) => setPendingAction((prev) => (prev?.row._id === row._id ? { ...prev, info, loading: false } : prev)))
       .catch((err) => setPendingAction((prev) => (prev?.row._id === row._id
         ? { ...prev, loading: false, error: err.message || 'unknown error' }
@@ -218,12 +221,12 @@ const DesignationMasterPage = () => {
     setConfirming(true);
     try {
       if (type === 'delete') {
-        const result = await designationApi.deleteDesignation(row._id);
+        const result = await workApi.deleteWork(row._id);
         toast.success(result?.affectedUsers > 0
           ? `"${row.name}" deleted and removed from ${result.affectedUsers} user(s).`
           : `"${row.name}" deleted.`);
       } else {
-        const result = await designationApi.deactivateDesignation(row._id);
+        const result = await workApi.deactivateWork(row._id);
         toast.success(result?.affectedUsers > 0
           ? `"${row.name}" marked inactive - ${result.affectedUsers} user(s) keep it.`
           : `"${row.name}" marked inactive.`);
@@ -241,7 +244,7 @@ const DesignationMasterPage = () => {
     { key: 'precedence', label: '#', width: '56px', render: (row) => <span className="text-gray-500">{row.precedence}</span> },
     {
       key: 'name',
-      label: 'Designation',
+      label: 'Work',
       render: (row) => (
         <div className="min-w-0">
           <p className="font-medium text-gray-900 break-words">{row.name}</p>
@@ -249,7 +252,14 @@ const DesignationMasterPage = () => {
         </div>
       ),
     },
-    { key: 'code', label: 'Code', width: '140px', render: (row) => <span className="font-mono text-sm text-gray-700 break-all">{row.code}</span> },
+    {
+      key: 'workLocation',
+      label: 'In / Out House',
+      width: '140px',
+      render: (row) => (
+        <Badge variant={WORK_LOCATION_BADGE[row.workLocation] || 'gray'}>{workLocationLabel(row.workLocation)}</Badge>
+      ),
+    },
     {
       key: 'status',
       label: 'Status',
@@ -274,14 +284,14 @@ const DesignationMasterPage = () => {
           isFirst={row.precedence === 1}
           isLast={row.precedence === pagination?.total}
           disabled={busyId === row._id}
-          onMove={(direction) => runRowAction(row, (rowId) => designationApi.moveDesignation(rowId, direction))}
+          onMove={(direction) => runRowAction(row, (rowId) => workApi.moveWork(rowId, direction))}
         />
       ),
     });
   }
 
   const actions = [
-    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, designation: row }), disabled: (row) => busyId === row._id },
+    canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, work: row }), disabled: (row) => busyId === row._id },
     canChangeStatus && {
       label: 'Deactivate',
       variant: 'ghost',
@@ -294,7 +304,7 @@ const DesignationMasterPage = () => {
       variant: 'ghost',
       show: (row) => row.status === 'I',
       disabled: (row) => busyId === row._id,
-      onClick: (row) => runRowAction(row, designationApi.activateDesignation, `"${row.name}" marked active.`),
+      onClick: (row) => runRowAction(row, workApi.activateWork, `"${row.name}" marked active.`),
     },
     canDelete && { label: 'Delete', variant: 'danger', onClick: (row) => askConfirm('delete', row), disabled: (row) => busyId === row._id },
   ].filter(Boolean);
@@ -305,42 +315,43 @@ const DesignationMasterPage = () => {
     <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-gray-900">Designation Master</h1>
-          <p className="text-sm text-gray-500">The job titles of your staff. Give them to users in the Users section.</p>
+          <h1 className="text-xl font-semibold text-gray-900">Work Master</h1>
+          <p className="text-sm text-gray-500">The works done on a garment, and whether each is done In House or Out House.</p>
         </div>
         {canCreate && (
           <Button
-            onClick={() => setFormState({ open: true, designation: null })}
+            onClick={() => setFormState({ open: true, work: null })}
             disabled={!!limitReached}
-            title={limitReached ? 'Designation limit reached' : undefined}
+            title={limitReached ? 'Work limit reached' : undefined}
           >
-            Add designation
+            Add work
           </Button>
         )}
       </div>
 
-      <UsageBar usage={usage} singular="designation" plural="designations" />
+      <UsageBar usage={usage} singular="work" plural="works" />
 
       {!canWrite && !loading && !loadError && (
         <p className="rounded-lg bg-yellow-50 px-4 py-2 text-sm text-yellow-800">
-          Designation Master is read-only for your account. You can still give these designations to users.
+          Work Master is read-only for your account.
         </p>
       )}
 
       <div className="rounded-xl border border-gray-200 bg-white p-4 space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2">
-            <label htmlFor="designation-search" className="mb-1 block text-sm font-medium text-gray-700">Search</label>
+            <label htmlFor="work-search" className="mb-1 block text-sm font-medium text-gray-700">Search</label>
             <input
-              id="designation-search"
+              id="work-search"
               type="search"
               value={searchInput}
               maxLength={100}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search by name or code…"
+              placeholder="Search by name…"
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+          <Dropdown label="In / Out House" options={LOCATION_FILTER_OPTIONS} value={filters.workLocation} onChange={(v) => updateFilter('workLocation', v || 'all')} />
           <Dropdown label="Status" options={STATUS_OPTIONS} value={filters.status} onChange={(v) => updateFilter('status', v || 'all')} />
           <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'precedence')} />
           <DatePicker
@@ -355,28 +366,28 @@ const DesignationMasterPage = () => {
             minDate={filters.fromDate || undefined}
             onChange={(date) => updateFilter('toDate', date)}
           />
-          <div className="flex items-end sm:col-span-2 lg:col-span-1">
+          <div className="flex items-end">
             <Button variant="outline" onClick={clearFilters} disabled={!hasActiveFilters} fullWidth>
               Clear filters
             </Button>
           </div>
         </div>
         {mayReorder && !canReorder && (
-          <p className="text-xs text-gray-500">To move designations up or down, sort by “Your order” and clear the filters.</p>
+          <p className="text-xs text-gray-500">To move works up or down, sort by “Your order” and clear the filters.</p>
         )}
       </div>
 
       <div className="rounded-xl border border-gray-200 bg-white">
         {loadError ? (
           <EmptyState
-            title="Could not load designations"
+            title="Could not load works"
             description={loadError}
             action={<Button variant="outline" onClick={reload}>Try again</Button>}
           />
         ) : (
           <Table
             columns={columns}
-            data={data.designations}
+            data={data.works}
             keyField="_id"
             actions={actions}
             loading={loading}
@@ -384,11 +395,11 @@ const DesignationMasterPage = () => {
             emptyComponent={(
               <EmptyState
                 size="sm"
-                title={hasActiveFilters ? 'No designation matches your filters' : 'No designations yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first designation, e.g. Master Tailor.' : ''}
+                title={hasActiveFilters ? 'No work matches your filters' : 'No works yet'}
+                description={hasActiveFilters ? 'Try changing or clearing the filters.' : canCreate ? 'Add your first work, e.g. Cutting.' : ''}
               />
             )}
-            caption="Designations"
+            caption="Works"
           />
         )}
 
@@ -414,13 +425,13 @@ const DesignationMasterPage = () => {
       </div>
 
       {formState.open && (
-        <DesignationFormModal
-          canSetPosition={mayReorder}
-          key={formState.designation?._id || 'new'}
-          designation={formState.designation}
+        <WorkFormModal
+          canSetPrecedence={mayReorder}
+          key={formState.work?._id || 'new'}
+          work={formState.work}
           total={usage?.used ?? 0}
           onSubmit={handleSave}
-          onClose={() => setFormState({ open: false, designation: null })}
+          onClose={() => setFormState({ open: false, work: null })}
         />
       )}
 
@@ -449,15 +460,15 @@ const DesignationMasterPage = () => {
             <p className="text-sm text-gray-700">{confirm.intro(pendingAction.row)}</p>
             <AffectedRecordsNotice
               loading={pendingAction.loading}
-              loadingText="Checking who has this designation…"
+              loadingText="Checking which users have this work…"
               error={pendingAction.error}
-              errorText="Could not check which users have this designation"
+              errorText="Could not check which users have this work"
               count={pendingAction.info?.userCount ?? null}
               names={(pendingAction.info?.users || []).map((user) => user.name)}
-              singular="user has this designation and"
-              plural="users have this designation and"
+              singular="user has this work and"
+              plural="users have this work and"
               consequence={confirm.consequence}
-              emptyText="No users have this designation right now."
+              emptyText="No users have this work right now."
               tone={confirm.tone}
             />
           </div>
@@ -467,4 +478,4 @@ const DesignationMasterPage = () => {
   );
 };
 
-export default DesignationMasterPage;
+export default WorkMasterPage;

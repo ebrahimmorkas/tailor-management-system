@@ -242,7 +242,7 @@ const TypesOfClothesPage = () => {
               <Chevron open={isOpen} />
             </button>
           ) : null}
-          <span className="w-8 text-sm text-gray-500" title="Position">{type.precedence}</span>
+          <span className="w-8 text-sm text-gray-500" title="Precedence">{type.precedence}</span>
           <div className="min-w-0 flex-1">
             <p className="font-medium text-gray-900 break-words">{type.name}</p>
             <p className="text-xs text-gray-500">
@@ -415,7 +415,7 @@ const TypesOfClothesPage = () => {
         <ClothFormModal
           kind="type"
           item={formState.type}
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           total={usage?.used ?? 0}
           subTypes={subTypeAccess?.visible ? {
             canWrite: !!subTypeAccess.canWrite,

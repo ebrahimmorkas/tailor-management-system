@@ -34,18 +34,18 @@ const splitServerErrors = (fieldErrors = {}) => {
 
 /**
  * Create / edit a flow: name, code, optional description, its steps in
- * order (typed one per row), whether it is the default flow and its position
+ * order (typed one per row), whether it is the default flow and its precedence
  * among the flows. The backend sanitizes and validates again; this only
  * catches the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.flow - the one being edited, or null to create
- * @param {number} props.total - flows now (for the position hint)
+ * @param {number} props.total - flows now (for the precedence hint)
  * @param {number} props.maxSteps - this vendor's most steps per flow
  * @param {(values: { name, code, description, precedence, isDefault, steps: string[] }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field
  * @param {Function} props.onClose
  */
-const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit, onClose }) => {
+const FlowFormModal = ({ flow, total, maxSteps, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!flow;
   const [name, setName] = useState(flow?.name || '');
   const [code, setCode] = useState(flow?.code || '');
@@ -93,8 +93,8 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
     if (values.steps.length === 0) found.steps = 'Add at least 1 step.';
     else if (maxSteps && values.steps.length > maxSteps) found.steps = `A flow can have at most ${maxSteps} steps.`;
 
-    const positionProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '');
-    if (positionProblem) found.precedence = positionProblem;
+    const precedenceProblem = precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '');
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return { found, rows };
   };
 
@@ -113,18 +113,18 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
     setStepErrors(rows);
     if (Object.keys(found).length > 0 || Object.keys(rows).length > 0) return;
 
-    const unchangedPosition = isEdit && Number(precedence) === flow.precedence;
+    const unchangedPrecedence = isEdit && Number(precedence) === flow.precedence;
     const sameSteps = isEdit && values.steps.length === flow.steps.length
       && values.steps.every((stepName, i) => stepName === flow.steps[i].name);
-    if (isEdit && unchangedPosition && sameSteps && values.name === flow.name && values.code === flow.code
+    if (isEdit && unchangedPrecedence && sameSteps && values.name === flow.name && values.code === flow.code
       && values.description === (flow.description || '') && isDefault === !!flow.isDefault) {
       onClose();
       return;
     }
 
     setSaving(true);
-    // Edit: only send a changed position (missing = keep its place).
-    const result = await onSubmit({ ...values, precedence: unchangedPosition ? '' : precedence });
+    // Edit: only send a changed precedence (missing = keep its place).
+    const result = await onSubmit({ ...values, precedence: unchangedPrecedence ? '' : precedence });
     setSaving(false);
     if (!result.success) {
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
@@ -249,7 +249,7 @@ const FlowFormModal = ({ flow, total, maxSteps, canSetPosition = true, onSubmit,
           onChange={(e) => setIsDefault(e.target.checked)}
         />
 
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="flow-precedence"
             value={precedence}

@@ -12,7 +12,7 @@ import {
   FabricIcon,
   StockIcon,
   FlowIcon,
-  DesignationIcon,
+  WorkIcon,
 } from './icons';
 
 // moduleCode ties each nav item to its backend ModuleMaster.code (see
@@ -32,9 +32,9 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'fabricMaster', path: 'fabric-master', label: 'Fabric Master', icon: FabricIcon, moduleCode: 'FABRIC_MASTER' },
   { key: 'fabricStock', path: 'fabric-stock', label: 'Fabric Stock', icon: StockIcon, moduleCode: 'FABRIC_STOCK' },
   { key: 'flowMaster', path: 'flow-master', label: 'Flow Master', icon: FlowIcon, moduleCode: 'FLOW_MASTER' },
+  { key: 'workMaster', path: 'work-master', label: 'Work Master', icon: WorkIcon, moduleCode: 'WORK_MASTER' },
   { key: 'orders', path: 'orders', label: 'Orders', icon: OrdersIcon, moduleCode: 'ORDERS' },
   { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
-  { key: 'designationMaster', path: 'designation-master', label: 'Designation Master', icon: DesignationIcon, moduleCode: 'DESIGNATION_MASTER' },
   { key: 'users', path: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
   { key: 'companySettings', path: 'company-settings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];

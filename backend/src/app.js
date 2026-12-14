@@ -23,8 +23,8 @@ import fabricMasterRoutes from './routes/fabricMasterRoutes.js';
 import fabricStockRoutes from './routes/fabricStockRoutes.js';
 import flowMasterRoutes from './routes/flowMasterRoutes.js';
 import usersRoutes from './routes/usersRoutes.js';
-import designationMasterRoutes from './routes/designationMasterRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
+import workMasterRoutes from './routes/workMasterRoutes.js';
 
 const app = express();
 
@@ -134,8 +134,8 @@ app.use('/api/fabric-master', fabricMasterRoutes);
 app.use('/api/fabric-stock', fabricStockRoutes);
 app.use('/api/flow-master', flowMasterRoutes);
 app.use('/api/users', usersRoutes);
-app.use('/api/designation-master', designationMasterRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/work-master', workMasterRoutes);
 
 // Must stay after every route.
 app.use(notFound);

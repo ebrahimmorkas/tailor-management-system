@@ -23,13 +23,13 @@ import {
 //           vendor - fetch only) + the user's 'view' permission
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'FABRIC_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(fabricIdParamSchema, 'params');
 // The images, sent with the form (multipart/form-data): up to this vendor's
 // CompanyMaster.numberOfImagesAllowedInFabricMaster files in "images". After
@@ -47,8 +47,8 @@ router.get('/get-fabrics', ...read, validate(listFabricsQuerySchema, 'query'), f
 router.get('/get-fabric-usage', ...read, fabricMasterController.getFabricUsage);
 router.get('/get-fabric/:id', ...read, idParam, fabricMasterController.getFabricById);
 
-router.post('/create-fabric', ...write('create'), images, positionNeedsReorder, validate(createFabricSchema, 'body'), fabricMasterController.createFabric);
-router.put('/update-fabric/:id', ...write('edit'), idParam, images, positionNeedsReorder, validate(updateFabricSchema, 'body'), fabricMasterController.updateFabric);
+router.post('/create-fabric', ...write('create'), images, precedenceNeedsReorder, validate(createFabricSchema, 'body'), fabricMasterController.createFabric);
+router.put('/update-fabric/:id', ...write('edit'), idParam, images, precedenceNeedsReorder, validate(updateFabricSchema, 'body'), fabricMasterController.updateFabric);
 router.patch('/move-fabric/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), fabricMasterController.moveFabric);
 router.patch('/activate-fabric/:id', ...write('changeStatus'), idParam, fabricMasterController.activateFabric);
 router.patch('/deactivate-fabric/:id', ...write('changeStatus'), idParam, fabricMasterController.deactivateFabric);

@@ -381,7 +381,7 @@ const EmbroideryMasterPage = () => {
 
       {formState.open && (
         <EmbroideryFormModal
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           key={formState.embroidery?._id || 'new'}
           embroidery={formState.embroidery}
           total={usage?.used ?? 0}

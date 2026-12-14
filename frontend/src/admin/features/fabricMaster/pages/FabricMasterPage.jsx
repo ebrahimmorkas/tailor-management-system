@@ -393,7 +393,7 @@ const FabricMasterPage = () => {
 
       {formState.open && (
         <FabricFormModal
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           key={formState.fabric?._id || 'new'}
           fabric={formState.fabric}
           total={usage?.used ?? 0}

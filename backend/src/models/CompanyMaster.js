@@ -14,6 +14,7 @@ import { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGE_SIZE_MB, DEFAULT_E
 import { DEFAULT_MAKKHI_ALLOWED, DEFAULT_MAKKHI_IMAGE_SIZE_MB, DEFAULT_MAKKHI_IMAGES_ALLOWED } from './MakkhiMaster.js';
 import { DEFAULT_FABRICS_ALLOWED, DEFAULT_FABRIC_IMAGE_SIZE_MB, DEFAULT_FABRIC_IMAGES_ALLOWED } from './FabricMaster.js';
 import { DEFAULT_FLOWS_ALLOWED, DEFAULT_STEPS_ALLOWED_IN_FLOW, FLOW_STEPS_HARD_MAX } from './FlowMaster.js';
+import { DEFAULT_WORKS_ALLOWED } from './WorkMaster.js';
 import { RECORD_IMAGES_HARD_MAX } from './common/recordImages.js';
 import {
     VALID_STORAGE_AREAS,
@@ -402,6 +403,21 @@ const companyMasterSchema = new mongoose.Schema({
         validate: { validator: Number.isInteger, message: 'numberOfStepsAllowedInFlow must be a whole number.' }
     },
     // End of Flow Master
+
+    // Work Master
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ its works - no create / update / move / status / delete.
+    isWorkMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+    // Most works (active + inactive) this vendor may have. null = no limit.
+    numberOfWorksAllowed: {
+        type: Number,
+        default: DEFAULT_WORKS_ALLOWED,
+        min: 0
+    },
+    // End of Work Master
 
     // Designation Master
     // No defaults on purpose: the platform owner sets both per vendor. A

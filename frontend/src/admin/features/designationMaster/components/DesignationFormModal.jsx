@@ -17,18 +17,18 @@ const cleanText = (value) => value.replace(/\s+/g, ' ').trim();
 const FIELDS = ['name', 'code', 'description', 'precedence'];
 
 /**
- * Create / edit a designation: name, code, optional description and position
- * (precedence). The backend sanitizes and validates again; this only catches
+ * Create / edit a designation: name, code, optional description and
+ * precedence. The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.designation - the one being edited, or null to create
- * @param {number} props.total - records in the list now (for the position hint)
+ * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {(values: { name, code, description, precedence }) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  */
-const DesignationFormModal = ({ designation, total, canSetPosition = true, onSubmit, onClose }) => {
+const DesignationFormModal = ({ designation, total, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!designation;
   const [name, setName] = useState(designation?.name || '');
   const [code, setCode] = useState(designation?.code || '');
@@ -52,10 +52,10 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
     if (values.description.length > DESIGNATION_DESCRIPTION_MAX_LENGTH) {
       found.description = `Description must be at most ${DESIGNATION_DESCRIPTION_MAX_LENGTH} characters long.`;
     }
-    const positionProblem = canSetPosition
-      ? precedenceError(precedence) || (isEdit && precedence === '' ? 'Position is required.' : '')
+    const precedenceProblem = canSetPrecedence
+      ? precedenceError(precedence) || (isEdit && precedence === '' ? 'Precedence is required.' : '')
       : '';
-    if (positionProblem) found.precedence = positionProblem;
+    if (precedenceProblem) found.precedence = precedenceProblem;
     return found;
   };
 
@@ -71,16 +71,16 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
     toastErrors(found);
     if (Object.keys(found).length > 0) return;
 
-    const unchangedPosition = !canSetPosition || (isEdit && Number(precedence) === designation.precedence);
-    if (isEdit && unchangedPosition && values.name === designation.name && values.code === designation.code
+    const unchangedPrecedence = !canSetPrecedence || (isEdit && Number(precedence) === designation.precedence);
+    if (isEdit && unchangedPrecedence && values.name === designation.name && values.code === designation.code
       && values.description === (designation.description || '')) {
       onClose();
       return;
     }
 
     setSaving(true);
-    // Edit: only send a changed position (missing = keep its place).
-    const result = await onSubmit({ ...values, precedence: unchangedPosition ? '' : precedence });
+    // Edit: only send a changed precedence (missing = keep its place).
+    const result = await onSubmit({ ...values, precedence: unchangedPrecedence ? '' : precedence });
     setSaving(false);
     if (!result.success) {
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
@@ -168,7 +168,7 @@ const DesignationFormModal = ({ designation, total, canSetPosition = true, onSub
           />
           {errors.description && <p className="mt-1 text-sm text-red-600">{errors.description}</p>}
         </div>
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="designation-precedence"
             value={precedence}

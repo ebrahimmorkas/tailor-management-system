@@ -42,19 +42,19 @@ const samePrice = (text, saved) => {
 };
 
 /**
- * Add / edit a type or a sub type: name, price for one piece + position
+ * Add / edit a type or a sub type: name, price for one piece + precedence
  * (precedence). A sub type's price is required; a type's is optional (its
  * sub types usually carry the prices). Editing a sub type can also move it
- * to another type (it then goes last there, so the position field is
+ * to another type (it then goes last there, so the precedence field is
  * disabled). The backend validates everything again.
  *
  * @param {'type'|'subType'} props.kind
  * @param {Object|null} props.item - the one being edited ({ _id, name, price, precedence, typeId? }), or null to add
- * @param {number} props.total - rows in its list now (for the position hint)
+ * @param {number} props.total - rows in its list now (for the precedence hint)
  * @param {{ _id: string, name: string }} [props.parentType] - sub types: the type it is in now
  * @param {(search: string) => Promise<Array<{ value: string, label: string }>>} [props.loadTypeOptions] - sub type edit: types to move it to
  * @param {(values: { name: string, price: number|null, precedence: string, typeId?: string }) => Promise<{ success: boolean, message?: string }>} props.onSubmit
- * @param {boolean} [props.canSetPosition] - false = no position field (the user may not reorder;
+ * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
  * @param {Object} [props.subTypes] - types only: edit the type's sub types in the same form
@@ -65,7 +65,7 @@ const samePrice = (text, saved) => {
  *   The form then also sends `subTypes`: create - [{ name, price }], in order; edit - the whole
  *   list [{ id?, name, price }] (only when it changed; a removed one is deleted).
  */
-const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPosition = true, subTypes: subTypesConfig, onSubmit, onClose }) => {
+const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPrecedence = true, subTypes: subTypesConfig, onSubmit, onClose }) => {
   const isEdit = !!item;
   const labels = LABELS[kind];
   const canChangeType = kind === 'subType' && isEdit && !!loadTypeOptions;
@@ -163,9 +163,9 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
     const ownPriceError = priceError(price, { required: priceRequired });
     if (ownPriceError) nextErrors.price = ownPriceError;
     if (!isMovingType) {
-      const positionError = precedenceError(precedence);
-      if (positionError) nextErrors.precedence = positionError;
-      else if (isEdit && precedence === '') nextErrors.precedence = 'Position is required.';
+      const precedenceProblem = precedenceError(precedence);
+      if (precedenceProblem) nextErrors.precedence = precedenceProblem;
+      else if (isEdit && precedence === '') nextErrors.precedence = 'Precedence is required.';
     }
     if (subTypesEditable) {
       const seen = new Map();
@@ -200,9 +200,9 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
     }
 
     const sendSubTypes = subTypesEditable && subTypesChanged;
-    const unchangedPosition = isEdit && Number(precedence) === item.precedence;
+    const unchangedPrecedence = isEdit && Number(precedence) === item.precedence;
     const unchangedPrice = isEdit && samePrice(price, item.price);
-    if (isEdit && trimmed === item.name && unchangedPrice && unchangedPosition && !isMovingType && !sendSubTypes) {
+    if (isEdit && trimmed === item.name && unchangedPrice && unchangedPrecedence && !isMovingType && !sendSubTypes) {
       onClose();
       return;
     }
@@ -216,8 +216,8 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
     const result = await onSubmit({
       name: trimmed,
       price: priceTextToNumber(price),
-      // Edit: only send a changed position (missing = keep its place).
-      precedence: isMovingType || unchangedPosition ? '' : precedence,
+      // Edit: only send a changed precedence (missing = keep its place).
+      precedence: isMovingType || unchangedPrecedence ? '' : precedence,
       typeId: isMovingType ? typeId : undefined,
       ...(sendSubTypes ? { subTypes: subTypesToSend } : {}),
     });
@@ -307,7 +307,7 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
           />
         )}
 
-        {canSetPosition && (
+        {canSetPrecedence && (
           <PrecedenceInput
             id="cloth-precedence"
             value={isMovingType ? '' : precedence}

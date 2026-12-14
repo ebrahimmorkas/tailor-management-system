@@ -57,6 +57,9 @@ const WEBSITE_MASTER = {
     // Flow Master
     isFlowMasterFeatureOn: true,
 
+    // Work Master
+    isWorkMasterFeatureOn: true,
+
     // Designation Master
     isDesignationMasterFeatureOn: true,
 

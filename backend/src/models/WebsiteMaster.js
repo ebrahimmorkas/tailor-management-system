@@ -135,6 +135,14 @@ const websiteMasterSchema = new mongoose.Schema({
         default: true
     },
 
+    // Work Master
+    // Off here = the Work Master module is unavailable to every vendor: no
+    // read, no write.
+    isWorkMasterFeatureOn: {
+        type: Boolean,
+        default: true
+    },
+
     // Designation Master
     // No default on purpose (set by the platform owner; missing = off).
     // Off here = the Designation Master module is unavailable to every vendor:

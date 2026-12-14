@@ -85,6 +85,8 @@ runSeed('seedVendor', async () => {
                 isFlowMasterFeatureOn: true,
                 numberOfFlowsAllowed: UNLIMITED,
                 numberOfStepsAllowedInFlow: FLOW_STEPS_HARD_MAX,
+                isWorkMasterFeatureOn: true,
+                numberOfWorksAllowed: UNLIMITED,
                 isDesignationMasterFeatureOn: true,
                 numberOfDesignationAllowed: UNLIMITED,
                 isOrderFeatureOn: true,

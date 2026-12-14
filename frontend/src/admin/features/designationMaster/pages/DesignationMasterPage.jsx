@@ -415,7 +415,7 @@ const DesignationMasterPage = () => {
 
       {formState.open && (
         <DesignationFormModal
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           key={formState.designation?._id || 'new'}
           designation={formState.designation}
           total={usage?.used ?? 0}

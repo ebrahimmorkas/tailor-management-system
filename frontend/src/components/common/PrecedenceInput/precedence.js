@@ -8,7 +8,7 @@ export const PRECEDENCE_MAX = 100000;
 export const precedenceError = (value) => {
   if (value === '') return '';
   const number = Number(value);
-  if (!Number.isInteger(number) || number < 1) return 'Position must be 1 or more.';
-  if (number > PRECEDENCE_MAX) return `Position must be at most ${PRECEDENCE_MAX}.`;
+  if (!Number.isInteger(number) || number < 1) return 'Precedence must be 1 or more.';
+  if (number > PRECEDENCE_MAX) return `Precedence must be at most ${PRECEDENCE_MAX}.`;
   return '';
 };

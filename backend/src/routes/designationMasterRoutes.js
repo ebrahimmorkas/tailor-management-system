@@ -20,13 +20,13 @@ import {
 //   write - WebsiteMaster AND CompanyMaster flag on + the user's permission
 //           for that operation (the owner has every permission; staff get
 //           theirs through Role Master / extra modules)
-// A position (precedence) in create / update is only taken from a user who
+// A precedence in create / update is only taken from a user who
 // may reorder - for anyone else the record goes last / keeps its place.
 const MODULE = 'DESIGNATION_MASTER';
 const base = [authenticate, authorize('owner', 'staff'), checkModuleAssigned(MODULE)];
 const read = [...base, checkFeatureAccess(FEATURE_FLAG, 'read'), checkPermission(MODULE, 'view')];
 const write = (permission) => [...base, checkFeatureAccess(FEATURE_FLAG, 'write'), checkPermission(MODULE, permission)];
-const positionNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
+const precedenceNeedsReorder = checkPermission.stripFieldsWithout(MODULE, 'reorder', ['precedence']);
 const idParam = validate(designationIdParamSchema, 'params');
 
 const router = Router();
@@ -37,8 +37,8 @@ router.get('/get-designation/:id', ...read, idParam, designationMasterController
 // Who holds it - shown before deactivating / deleting.
 router.get('/get-designation-users/:id', ...read, idParam, designationMasterController.getDesignationUsers);
 
-router.post('/create-designation', ...write('create'), positionNeedsReorder, validate(createDesignationSchema, 'body'), designationMasterController.createDesignation);
-router.put('/update-designation/:id', ...write('edit'), idParam, positionNeedsReorder, validate(updateDesignationSchema, 'body'), designationMasterController.updateDesignation);
+router.post('/create-designation', ...write('create'), precedenceNeedsReorder, validate(createDesignationSchema, 'body'), designationMasterController.createDesignation);
+router.put('/update-designation/:id', ...write('edit'), idParam, precedenceNeedsReorder, validate(updateDesignationSchema, 'body'), designationMasterController.updateDesignation);
 router.patch('/move-designation/:id', ...write('reorder'), idParam, validate(moveBodySchema, 'body'), designationMasterController.moveDesignation);
 router.patch('/activate-designation/:id', ...write('changeStatus'), idParam, designationMasterController.activateDesignation);
 // Users keep it (shown as inactive).

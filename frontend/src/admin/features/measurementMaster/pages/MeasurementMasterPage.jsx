@@ -372,7 +372,7 @@ const MeasurementMasterPage = () => {
 
       {formState.open && (
         <MeasurementFormModal
-          canSetPosition={mayReorder}
+          canSetPrecedence={mayReorder}
           key={formState.measurement?._id || 'new'}
           measurement={formState.measurement}
           total={usage?.used ?? 0}

@@ -1,5 +1,5 @@
 import Checkbox from '../Checkbox/Checkbox';
-import { splitEvenly, allocatedTotal } from './allocation';
+import { allocatedTotal } from './allocation';
 
 const digitsOnly = (text, maxLength) => String(text ?? '').replace(/\D/g, '').slice(0, maxLength);
 
@@ -26,8 +26,11 @@ const digitsOnly = (text, maxLength) => String(text ?? '').replace(/\D/g, '').sl
  * @param {boolean} [props.disabled]
  * @param {string} [props.emptyText]
  * @param {number} [props.total] - one amount shared by every row (e.g. 10
- *   pieces split between workers): ticking / unticking a row shares it out
- *   evenly again between the ticked rows, and the footer shows what is left
+ *   pieces split between workers): ticking a row fills in what is still left
+ *   (empty when nothing is), quantities already entered never change by
+ *   themselves, and the footer shows what is left
+ * @param {(item: Object) => React.ReactNode} [props.renderDetails] - more
+ *   fields for a picked row, shown under it (e.g. that worker's due date)
  */
 const QuantityAllocator = ({
   id,
@@ -43,6 +46,7 @@ const QuantityAllocator = ({
   disabled = false,
   emptyText = 'Nothing to pick.',
   total,
+  renderDetails = null,
 }) => {
   const shared = Number.isFinite(total);
   const pickable = items.filter((item) => item.max > 0);
@@ -58,21 +62,16 @@ const QuantityAllocator = ({
     onChange(next);
   };
 
-  // Shared total: the ticked rows (in list order) split it evenly.
-  const resplit = (keys) => onChange(splitEvenly(total, pickable.filter((item) => keys.includes(item.key)).map((item) => item.key)));
-
   const toggleRow = (item, checked) => {
-    if (!shared) {
-      setRow(item.key, checked ? String(item.max) : null);
-      return;
-    }
-    const keys = Object.keys(value).filter((key) => key !== item.key);
-    resplit(checked ? [...keys, item.key] : keys);
+    const start = shared ? Math.min(Math.max(remaining, 0), item.max) : item.max;
+    // Nothing left to share: ticked but empty, for a number to be typed.
+    setRow(item.key, checked ? (start > 0 ? String(start) : '') : null);
   };
 
+  // Shared total: only "Clear all" - there is no one right split for everyone.
+  const canClear = shared ? pickedCount > 0 : allPicked;
   const toggleAll = () => {
-    if (allPicked) onChange({});
-    else if (shared) resplit(pickable.map((item) => item.key));
+    if (canClear) onChange({});
     else onChange(Object.fromEntries(pickable.map((item) => [item.key, value[item.key] ?? String(item.max)])));
   };
 
@@ -86,14 +85,14 @@ const QuantityAllocator = ({
             {label && <p className="text-sm font-medium text-gray-700">{label}</p>}
             {helperText && <p className="text-xs text-gray-500">{helperText}</p>}
           </div>
-          {pickable.length > 1 && (
+          {pickable.length > 1 && (!shared || canClear) && (
             <button
               type="button"
               onClick={toggleAll}
               disabled={disabled}
               className="text-xs font-medium text-blue-600 hover:text-blue-700 focus:outline-none focus:underline disabled:opacity-50"
             >
-              {allPicked ? 'Clear all' : 'Pick all'}
+              {canClear ? 'Clear all' : 'Pick all'}
             </button>
           )}
         </div>
@@ -151,6 +150,9 @@ const QuantityAllocator = ({
                   )}
                 </div>
                 {rowError && <p className="px-3 pb-2 text-xs text-red-600" role="alert">{rowError}</p>}
+                {picked && !blocked && renderDetails && (
+                  <div className="border-t border-dashed border-gray-200 bg-gray-50/70 px-3 py-3">{renderDetails(item)}</div>
+                )}
               </li>
             );
           })}

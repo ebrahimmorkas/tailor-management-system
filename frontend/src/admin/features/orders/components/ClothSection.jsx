@@ -14,6 +14,7 @@ import QuantityPickerModal from '../../../../components/common/QuantityPickerMod
 import { DeleteIcon } from '../../../../components/common/tables/actionIcons';
 import { MEASUREMENT_COLOR, PART_COLORS } from '../orderColors';
 import SetFabrics from './SetFabrics';
+import { EMBROIDERY_TYPE_OPTIONS, embroideryTypeLabel, nameWithType } from '../../embroideryMaster/constants/embroideryType';
 import { formatPrice } from '../../../../utils/price';
 import {
   BASE_BLOCK,
@@ -36,8 +37,12 @@ const setLabel = (index) => `Measurement ${index + 1}`;
 const summaryLine = (parts) => parts.filter(Boolean).join(' · ');
 const filledCount = (fields, values) => fields.reduce((count, field) => count + (values[field.key]?.trim() ? 1 : 0), 0);
 const TAG_BADGE = Object.freeze({ embroidery: 'yellow', makkhi: 'green' });
-// The price line under each design in the picker.
-const designPriceMeta = (item) => (formatPrice(item.price) ? `Price ${formatPrice(item.price)} per piece` : 'No price set');
+// The line under each design in the picker: its type (embroidery) and price.
+const designMeta = (item) => [
+  embroideryTypeLabel(item.embroideryType),
+  formatPrice(item.price) ? `Price ${formatPrice(item.price)} per piece` : 'No price set',
+].filter(Boolean).join(' · ');
+const embroideryTypeOf = (item) => item.embroideryType || '';
 
 const PlusIcon = () => (
   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -91,7 +96,7 @@ const SubTypeTitle = ({ name, block, summary, color, hasErrors }) => (
 
 // The header of one measurement set: a numbered slate square, then
 // "Measurement 2 · Qty 1 · 4/10 filled · 1 embroidery".
-const SetTitle = ({ index, set, fields, include, fabricsOn, hasErrors }) => {
+const SetTitle = ({ index, set, fields, include, hasErrors }) => {
   const quantity = setQuantity(set);
   return (
     <span className="flex min-w-0 items-center gap-2.5">
@@ -107,7 +112,7 @@ const SetTitle = ({ index, set, fields, include, fabricsOn, hasErrors }) => {
           {summaryLine([
             `Qty ${quantity}`,
             fields.length ? `${filledCount(fields, set.values)}/${fields.length} filled` : null,
-            fabricsOn && set.fabrics.length ? plural(set.fabrics.length, 'fabric') : null,
+            set.fabrics.length ? plural(set.fabrics.length, 'fabric') : null,
             ...DESIGN_KINDS.map(({ kind, field, label, plural: many }) => (
               include[kind] && set[field].length ? plural(set[field].length, label.toLowerCase(), many) : null
             )),
@@ -138,7 +143,7 @@ const DesignTags = ({ design, tags, catalog, pieces, error, onAdd, onRemoveTag }
         <div className="mt-2 flex flex-wrap gap-2">
           {tags.map((tag) => {
             const item = catalog.byId.get(tag.id);
-            const text = item ? `${item.code} · ${item.name}` : `No longer active`;
+            const text = item ? `${item.code} · ${nameWithType(item.name, item.embroideryType)}` : `No longer active`;
             return (
               <Badge
                 key={tag.id}
@@ -250,19 +255,17 @@ const MeasurementSet = memo(({
         />
       </div>
 
-      {fabricCatalog.on && (
-        <SetFabrics
-          lines={set.fabrics}
-          quantity={quantity}
-          errors={errors.fabrics}
-          fabricCatalog={fabricCatalog}
-          limits={limits}
-          onChange={handleFabrics}
-          loadRolls={loadRolls}
-          getRollUsage={getRollUsage}
-          idPrefix={`${idPrefix}-fabrics`}
-        />
-      )}
+      <SetFabrics
+        lines={set.fabrics}
+        quantity={quantity}
+        errors={errors.fabrics}
+        fabricCatalog={fabricCatalog}
+        limits={limits}
+        onChange={handleFabrics}
+        loadRolls={loadRolls}
+        getRollUsage={getRollUsage}
+        idPrefix={`${idPrefix}-fabrics`}
+      />
 
       {shownDesigns.length > 0 && (
         <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -311,7 +314,9 @@ const MeasurementSet = memo(({
           itemNoun={picker.label.toLowerCase()}
           emptyText={`There is no active ${picker.label.toLowerCase()} in ${picker.label} Master yet.`}
           showImages
-          getItemMeta={designPriceMeta}
+          getItemMeta={designMeta}
+          filterOptions={picker.kind === 'embroidery' ? EMBROIDERY_TYPE_OPTIONS : null}
+          getFilterValue={embroideryTypeOf}
           onSave={(picks) => {
             onTagsChange(typeId, blockKey, setId, picker.field, picks);
             setPickerKind(null);
@@ -388,7 +393,6 @@ const OrderItemBlock = memo(({
         set={set}
         fields={fields}
         include={include}
-        fabricsOn={fabricCatalog.on}
         hasErrors={setHasErrors(set, limits, include, fabricCatalog)}
       />
     ),

@@ -5,6 +5,8 @@ import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import ImageListInput from '../../../../components/common/ImageListInput';
+import SegmentedControl from '../../../../components/common/SegmentedControl/SegmentedControl';
+import { EMBROIDERY_TYPE_OPTIONS } from '../constants/embroideryType';
 import { useErrorToast } from '../../../../components/common/Toast';
 import { sanitizePriceInput, priceError, priceTextToNumber, formatPrice } from '../../../../utils/price';
 
@@ -26,14 +28,15 @@ const sameImages = (items, saved) => items.length === (saved || []).length
   && items.every((item, i) => !item.file && item.id === saved[i]._id);
 
 /**
- * Create / edit an embroidery: name, code, price, optional description and
+ * Create / edit an embroidery: name, type (hand / machine - the same name may
+ * exist once per type), code, price, optional description and
  * precedence. The backend sanitizes and validates again; this only catches
  * the obvious mistakes before a round trip.
  *
  * @param {Object|null} props.embroidery - the one being edited, or null to create
  * @param {number} props.total - records in the list now (for the precedence hint)
  * @param {{ maxImages, maxSizeMB, allowedFormats }} props.imageRules - this vendor's image limits
- * @param {(values: { name, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
+ * @param {(values: { name, embroideryType, code, price, description, precedence, images }, onProgress: Function) => Promise<{ success: boolean, message?: string, fieldErrors?: Object }>} props.onSubmit
  * @param {boolean} [props.canSetPrecedence] - false = no precedence field (the user may not reorder;
  *   a new record goes last, an edited one keeps its place)
  * @param {Function} props.onClose
@@ -41,6 +44,7 @@ const sameImages = (items, saved) => items.length === (saved || []).length
 const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence = true, onSubmit, onClose }) => {
   const isEdit = !!embroidery;
   const [name, setName] = useState(embroidery?.name || '');
+  const [embroideryType, setEmbroideryType] = useState(embroidery?.embroideryType || '');
   const [code, setCode] = useState(embroidery?.code || '');
   const [price, setPrice] = useState(() => formatPrice(embroidery?.price));
   const [description, setDescription] = useState(embroidery?.description || '');
@@ -61,6 +65,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence =
     const found = {};
     if (!values.name) found.name = 'Embroidery name is required.';
     else if (values.name.length > EMBROIDERY_NAME_MAX_LENGTH) found.name = `Embroidery name must be at most ${EMBROIDERY_NAME_MAX_LENGTH} characters long.`;
+    if (!values.embroideryType) found.embroideryType = 'Choose hand or machine embroidery.';
     if (!values.code) found.code = 'Code is required.';
     else if (values.code.length > EMBROIDERY_CODE_MAX_LENGTH) found.code = `Code must be at most ${EMBROIDERY_CODE_MAX_LENGTH} characters long.`;
     else if (!CODE_PATTERN.test(values.code)) found.code = 'Code can contain only letters, numbers, - and _ (no spaces).';
@@ -78,6 +83,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence =
     event.preventDefault();
     const values = {
       name: cleanText(name),
+      embroideryType,
       code: code.trim().toUpperCase(),
       description: cleanText(description),
     };
@@ -87,7 +93,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence =
     if (Object.keys(found).length > 0) return;
 
     const unchangedPrecedence = isEdit && Number(precedence) === embroidery.precedence;
-    if (isEdit && unchangedPrecedence && values.name === embroidery.name && values.code === embroidery.code
+    if (isEdit && unchangedPrecedence && values.name === embroidery.name && embroideryType === embroidery.embroideryType && values.code === embroidery.code
       && priceTextToNumber(price) === (embroidery.price ?? null)
       && values.description === (embroidery.description || '') && sameImages(images, embroidery.images)) {
       onClose();
@@ -108,7 +114,7 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence =
       toastErrors(result.fieldErrors, result.message || 'Could not save. Please try again.');
       const { imageOrder: imageOrderError, ...fieldErrors } = result.fieldErrors || {};
       if (imageOrderError) fieldErrors.images = imageOrderError;
-      const hasFieldError = ['name', 'code', 'price', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
+      const hasFieldError = ['name', 'embroideryType', 'code', 'price', 'description', 'precedence', 'images'].some((field) => fieldErrors[field]);
       // A duplicate name / code comes back as a 409 message - show it on the
       // field; an image problem (size, format, count) on the images.
       const message = result.message || 'Could not save the embroidery.';
@@ -163,6 +169,26 @@ const EmbroideryFormModal = ({ embroidery, total, imageRules, canSetPrecedence =
             clearError('name');
           }}
         />
+        <div>
+          <p className="mb-1 text-sm font-medium text-gray-700">Type <span className="text-red-500">*</span></p>
+          <SegmentedControl
+            ariaLabel="Embroidery type"
+            size="md"
+            fullWidth
+            options={EMBROIDERY_TYPE_OPTIONS}
+            value={embroideryType}
+            disabled={saving}
+            onChange={(value) => {
+              setEmbroideryType(value);
+              clearError('embroideryType');
+              // The same name may be free with the other type.
+              clearError('name');
+            }}
+          />
+          {errors.embroideryType
+            ? <p className="mt-1 text-sm text-red-600" role="alert">{errors.embroideryType}</p>
+            : <p className="mt-1 text-xs text-gray-500">The same name can be added once as hand and once as machine embroidery.</p>}
+        </div>
         <InputField
           label="Code"
           name="code"

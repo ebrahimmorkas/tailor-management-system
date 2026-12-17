@@ -5,6 +5,7 @@ import Modal from '../../../../components/common/Modal/Modal';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
+import { nameWithType } from '../../embroideryMaster/constants/embroideryType';
 import * as api from '../api/workAssignmentApi';
 import { setLabel, formatDay, piecesText, isOutHouse } from '../constants/workAssignment';
 
@@ -32,7 +33,7 @@ const DesignList = ({ designs, onPreview }) => (
           </button>
         )}
         <span className="min-w-0">
-          <span className="block break-words text-sm font-medium text-gray-900">{withCode(design.name, design.code)}</span>
+          <span className="block break-words text-sm font-medium text-gray-900">{withCode(nameWithType(design.name, design.embroideryType), design.code)}</span>
           <span className="block text-xs text-gray-500">On {piecesText(design.pieces)}</span>
         </span>
       </li>

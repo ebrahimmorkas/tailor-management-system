@@ -36,7 +36,7 @@ const MAX_FABRICS = 1000;
 const TYPE_PROJECTION = { name: 1, price: 1 };
 const SUB_TYPE_PROJECTION = { name: 1, price: 1, clothTypeId: 1 };
 const MEASUREMENT_PROJECTION = { name: 1, code: 1 };
-const DESIGN_PROJECTION = { name: 1, code: 1, description: 1, price: 1, images: 1 };
+const DESIGN_PROJECTION = { name: 1, embroideryType: 1, code: 1, description: 1, price: 1, images: 1 };
 // Fabrics for the order's fabric picker: price per meter and how much is in
 // stock (when stock is tracked).
 const FABRIC_PROJECTION = { name: 1, code: 1, pricePerMeter: 1, totalMeters: 1, totalRolls: 1, images: 1 };
@@ -159,7 +159,8 @@ const fetchActiveFabrics = async (vendorId) => {
  * Which parts of the order screen this vendor has:
  *   clothTypes / subTypes / measurements - read from those modules
  *   embroidery / makkhi - the master is assigned (whatever its flags)
- *   fabrics     - Fabric Master readable: every piece needs a fabric
+ *   fabrics     - Fabric Master readable: every piece needs a fabric. Off =
+ *                 only the customer's own cloth can be noted (optional)
  *   fabricStock - Fabric Master fully on for the vendor: stock is kept, so
  *                 the rolls a fabric is cut from are picked (and cut on
  *                 save). Off = unlimited stock - priced, nothing cut.
@@ -351,7 +352,7 @@ const loadOrderMasters = async (vendorId, items, features) => {
                 ? ClothSubType.find({ vendorId, clothTypeId: { $in: [...ids.types] }, status: 'A' }, SUB_TYPE_PROJECTION).limit(MAX_SUB_TYPES).lean()
                 : [],
             features.measurements ? active(MeasurementMaster, ids.measurements, MEASUREMENT_PROJECTION) : [],
-            features.embroidery ? active(EmbroideryMaster, ids.embroideries, { name: 1, code: 1, price: 1 }) : [],
+            features.embroidery ? active(EmbroideryMaster, ids.embroideries, { name: 1, embroideryType: 1, code: 1, price: 1 }) : [],
             features.makkhi ? active(MakkhiMaster, ids.makkhis, { name: 1, code: 1, price: 1 }) : [],
             features.fabrics ? active(FabricMaster, ids.fabrics, { name: 1, code: 1, pricePerMeter: 1 }) : []
         ]);
@@ -385,7 +386,15 @@ const buildDesignTags = (tags, catalog, label, quantity, where) => {
             used += tag.pieces;
             const amount = tag.pieces * toCents(design.price);
             cents += amount;
-            saved.push({ designId: design._id, name: design.name, code: design.code || null, price: design.price ?? null, pieces: tag.pieces, amount: fromCents(amount) });
+            saved.push({
+                designId: design._id,
+                name: design.name,
+                code: design.code || null,
+                embroideryType: design.embroideryType ?? null,
+                price: design.price ?? null,
+                pieces: tag.pieces,
+                amount: fromCents(amount)
+            });
         }
         if (used > quantity) {
             return { error: `${where}: ${label} is set on ${used} pieces, but this measurement has only ${quantity}.` };
@@ -401,13 +410,17 @@ const buildDesignTags = (tags, catalog, label, quantity, where) => {
 // order, added to here.
 const buildFabricLines = (lines, masters, features, quantity, where, cuts) => {
     try {
-        if (!features.fabrics) {
-            if (lines.length) return { error: `${where}: fabrics cannot be chosen for your account.` };
-            return { saved: [], cents: 0 };
-        }
-        if (lines.length === 0) return { error: `${where}: choose the fabric for its pieces.` };
         const pieces = lines.reduce((sum, line) => sum + line.pieces, 0);
-        if (pieces !== quantity) {
+        if (!features.fabrics) {
+            // No Fabric Master: only the cloth the customer brought can be
+            // noted, for some or all of the pieces.
+            if (lines.some((line) => line.source !== 'customer')) return { error: `${where}: shop fabrics cannot be chosen for your account.` };
+            if (pieces > quantity) {
+                return { error: `${where}: the customer's fabric covers ${pieces} pieces, but this measurement has only ${quantity}.` };
+            }
+        } else if (lines.length === 0) {
+            return { error: `${where}: choose the fabric for its pieces.` };
+        } else if (pieces !== quantity) {
             return { error: `${where}: the fabrics cover ${pieces} piece${pieces === 1 ? '' : 's'}, but this measurement has ${quantity}. Every piece needs exactly one fabric.` };
         }
 
@@ -424,6 +437,7 @@ const buildFabricLines = (lines, masters, features, quantity, where, cuts) => {
                     pieces: line.pieces,
                     metersPerPiece: line.metersPerPiece,
                     totalMeters: line.metersPerPiece === null ? null : round2(line.pieces * line.metersPerPiece),
+                    metersBrought: line.metersBrought,
                     amount: 0,
                     rolls: []
                 });
@@ -464,6 +478,7 @@ const buildFabricLines = (lines, masters, features, quantity, where, cuts) => {
                 pieces: line.pieces,
                 metersPerPiece: line.metersPerPiece,
                 totalMeters,
+                metersBrought: null,
                 amount: fromCents(amount),
                 rolls
             });
@@ -753,6 +768,32 @@ const resolveDeliveryDate = (day, orderDate) => {
 };
 
 /**
+ * The payment to save, or a refusal: the advance cannot be more than the
+ * order's total. A method without its amount (nothing paid in advance /
+ * nothing left to pay) means nothing, so it is not kept.
+ * @param {Object|undefined} payment - { advance, advanceMethod, balanceMethod }
+ * @param {number} totalCents - the order's total
+ * @returns {{ payment } | { result }}
+ */
+const resolvePayment = (payment, totalCents) => {
+    try {
+        const advanceCents = toCents(payment?.advance);
+        if (advanceCents > totalCents) {
+            return { result: common.returnResult(false, 400, `The advance (${fromCents(advanceCents)}) cannot be more than the order's total (${fromCents(totalCents)}).`) };
+        }
+        return {
+            payment: {
+                advance: payment?.advance ?? null,
+                advanceMethod: advanceCents > 0 ? (payment.advanceMethod ?? null) : null,
+                balanceMethod: totalCents > advanceCents ? (payment?.balanceMethod ?? null) : null
+            }
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Saves a new order. Everything is checked against the masters as they are
  * now and every price / amount is worked out here (the screen's figures are
  * only a preview); a typed-over amount is kept as typed. Fabric from the
@@ -788,6 +829,8 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
         const masters = await loadOrderMasters(vendorId, data.items, features);
         const built = buildOrderItems(data.items, masters, features);
         if (built.result) return built.result;
+        const paid = resolvePayment(data.payment, built.totalCents);
+        if (paid.result) return paid.result;
         // Each cloth starts on the vendor's default flow (changed on the work screen).
         await orderProgressService.applyItemFlows(vendorId, built.items);
 
@@ -815,6 +858,7 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
                 items: built.items,
                 totalQuantity: built.totalQuantity,
                 totalAmount: fromCents(built.totalCents),
+                payment: paid.payment,
                 status: 'A',
                 createdBy: userId || null,
                 activeMarkedBy: userId || null,
@@ -1078,7 +1122,7 @@ const withOrderLock = async (vendorId, orderId, fn) => {
  *                  subTypes: subTypeId -> { _id, name, price } }
  *   measurements / designs.{embroidery, makkhi} / fabrics - id -> as saved
  *   includes     - { embroidery, makkhi }: some cloth includes that kind
- *   hasFabricLines, rollInfo (rollId -> { _id, rollNumber, rollSize }), customer
+ *   hasShopFabric (some pieces are cut from the shop's fabric), rollInfo (rollId -> { _id, rollNumber, rollSize }), customer
  */
 const buildOrderSnapshot = (order) => {
     try {
@@ -1088,12 +1132,17 @@ const buildOrderSnapshot = (order) => {
             designs: { embroidery: new Map(), makkhi: new Map() },
             fabrics: new Map(),
             includes: { embroidery: false, makkhi: false },
-            hasFabricLines: false,
+            hasShopFabric: false,
             rollInfo: new Map(),
             customer: order.customerId ? { _id: order.customerId, ...order.customer } : null
         };
         const addTags = (tags, catalog) => tags.forEach((tag) => catalog.set(String(tag.designId), {
-            _id: tag.designId, name: tag.name, code: tag.code, price: tag.price ?? null
+            _id: tag.designId,
+            name: tag.name,
+            code: tag.code,
+            price: tag.price ?? null,
+            // Left out when not saved, so the master's type now is used.
+            ...(tag.embroideryType ? { embroideryType: tag.embroideryType } : {})
         }));
         order.items.forEach((item) => {
             const cloth = { _id: item.clothTypeId, name: item.clothTypeName, ownPrice: undefined, usesSubTypes: false, subTypes: new Map() };
@@ -1111,8 +1160,8 @@ const buildOrderSnapshot = (order) => {
                     addTags(set.embroideries, snapshot.designs.embroidery);
                     addTags(set.makkhis, snapshot.designs.makkhi);
                     set.fabrics.forEach((line) => {
-                        snapshot.hasFabricLines = true;
                         if (line.source === 'shop' && line.fabricId) {
+                            snapshot.hasShopFabric = true;
                             snapshot.fabrics.set(String(line.fabricId), {
                                 _id: line.fabricId, name: line.fabricName, code: line.fabricCode, pricePerMeter: line.pricePerMeter ?? null
                             });
@@ -1130,7 +1179,7 @@ const buildOrderSnapshot = (order) => {
 };
 
 // What the edit may use: the vendor's features now, plus whatever the order
-// already uses (a design kind / fabrics that are no longer available stay
+// already uses (a design kind / shop fabrics that are no longer available stay
 // editable on it). Stock tracking is never widened - it is as it is now.
 const editFeatures = (features, snapshot) => {
     try {
@@ -1138,7 +1187,7 @@ const editFeatures = (features, snapshot) => {
             ...features,
             embroidery: features.embroidery || snapshot.includes.embroidery,
             makkhi: features.makkhi || snapshot.includes.makkhi,
-            fabrics: features.fabrics || snapshot.hasFabricLines,
+            fabrics: features.fabrics || snapshot.hasShopFabric,
             subTypes: features.subTypes || [...snapshot.clothTypes.values()].some((cloth) => cloth.usesSubTypes)
         };
     } catch (err) {
@@ -1163,7 +1212,9 @@ const mergeSnapshot = (masters, snapshot) => {
             masters.subTypesByType.set(key, merged);
         });
         snapshot.measurements.forEach((measurement, key) => masters.measurements.set(key, measurement));
-        snapshot.designs.embroidery.forEach((design, key) => masters.designs.embroidery.set(key, design));
+        snapshot.designs.embroidery.forEach((design, key) => masters.designs.embroidery.set(key, {
+            ...design, embroideryType: design.embroideryType ?? masters.designs.embroidery.get(key)?.embroideryType ?? null
+        }));
         snapshot.designs.makkhi.forEach((design, key) => masters.designs.makkhi.set(key, design));
         snapshot.fabrics.forEach((fabric, key) => masters.fabrics.set(key, fabric));
         return masters;
@@ -1475,6 +1526,9 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                 const masters = mergeSnapshot(await loadOrderMasters(vendorId, data.items, features), snapshot);
                 const built = buildOrderItems(data.items, masters, editFeatures(features, snapshot));
                 if (built.result) return built.result;
+                // Not sent = kept as saved (still checked against the new total).
+                const paid = resolvePayment(data.payment ?? order.payment, built.totalCents);
+                if (paid.result) return paid.result;
                 await orderProgressService.applyItemFlows(vendorId, built.items, order);
                 // Work given / pieces delivered must still fit.
                 const workConflict = await orderProgressService.checkOrderEdit(vendorId, order, built.items);
@@ -1491,6 +1545,7 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                     items: built.items,
                     totalQuantity: built.totalQuantity,
                     totalAmount: fromCents(built.totalCents),
+                    payment: paid.payment,
                     updatedBy: userId || null
                 };
                 const saved = await saveEdit(vendorId, order, update, built, snapshot, features.fabricStock, userId);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import * as embroideryApi from '../api/embroideryMasterApi';
 import EmbroideryFormModal from '../components/EmbroideryFormModal';
+import { EMBROIDERY_TYPE_OPTIONS, EMBROIDERY_TYPE_BADGE, embroideryTypeLabel, nameWithType } from '../constants/embroideryType';
 import UsageBar from '../../../../components/common/UsageBar';
 import Table from '../../../../components/common/tables/table';
 import Pagination from '../../../../components/common/Pagination/Pagination';
@@ -35,17 +36,19 @@ const STATUS_OPTIONS = [
   { value: 'I', label: 'Inactive' },
 ];
 
+const TYPE_OPTIONS = [{ value: 'all', label: 'All types' }, ...EMBROIDERY_TYPE_OPTIONS];
+
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 
-const DEFAULT_FILTERS = { search: '', status: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
+const DEFAULT_FILTERS = { search: '', status: 'all', embroideryType: 'all', sortBy: 'precedence', fromDate: null, toDate: null };
 const SEARCH_DEBOUNCE_MS = 300;
 
 const startOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 0, 0, 0, 0);
 const endOfDay = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate(), 23, 59, 59, 999);
 
 /**
- * Embroidery Master: the embroidery designs this vendor offers (name, code,
- * description). List (server-side search on name + code / status / sort /
+ * Embroidery Master: the embroidery designs this vendor offers (name, hand or
+ * machine, code, description). List (server-side search on name + code / status / sort /
  * created-date range / pagination), usage against the plan limit, add / edit
  * / move / activate / deactivate / delete. Write actions are hidden when the
  * backend reports canWrite: false (vendor's feature switched off - read only).
@@ -90,6 +93,7 @@ const EmbroideryMasterPage = () => {
           limit: pageSize,
           search: filters.search,
           status: filters.status,
+          embroideryType: filters.embroideryType,
           sortBy: filters.sortBy,
           fromDate: filters.fromDate ? startOfDay(filters.fromDate).toISOString() : undefined,
           toDate: filters.toDate ? endOfDay(filters.toDate).toISOString() : undefined,
@@ -127,7 +131,7 @@ const EmbroideryMasterPage = () => {
     setPage(1);
   };
 
-  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.fromDate || filters.toDate;
+  const hasActiveFilters = searchInput.trim() !== '' || filters.status !== 'all' || filters.embroideryType !== 'all' || filters.fromDate || filters.toDate;
   const { usage, canWrite, pagination } = data;
   const limitReached = usage && usage.limit !== null && usage.remaining === 0;
   // Arrows only when the vendor sees the true order: every row, in precedence order.
@@ -208,6 +212,14 @@ const EmbroideryMasterPage = () => {
           {row.description && <p className="text-xs text-gray-500 break-words">{row.description}</p>}
         </div>
       ),
+    },
+    {
+      key: 'embroideryType',
+      label: 'Type',
+      width: '110px',
+      render: (row) => (row.embroideryType
+        ? <Badge variant={EMBROIDERY_TYPE_BADGE[row.embroideryType]}>{embroideryTypeLabel(row.embroideryType)}</Badge>
+        : <span className="text-gray-400">Not set</span>),
     },
     { key: 'code', label: 'Code', width: '140px', render: (row) => <span className="font-mono text-sm text-gray-700 break-all">{row.code}</span> },
     {
@@ -307,6 +319,7 @@ const EmbroideryMasterPage = () => {
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+          <Dropdown label="Type" options={TYPE_OPTIONS} value={filters.embroideryType} onChange={(v) => updateFilter('embroideryType', v || 'all')} />
           <Dropdown label="Status" options={STATUS_OPTIONS} value={filters.status} onChange={(v) => updateFilter('status', v || 'all')} />
           <Dropdown label="Sort by" options={SORT_OPTIONS} value={filters.sortBy} onChange={(v) => updateFilter('sortBy', v || 'precedence')} />
           <DatePicker
@@ -408,7 +421,7 @@ const EmbroideryMasterPage = () => {
         )}
       >
         <p className="text-sm text-gray-700">
-          Delete <span className="font-semibold">“{pendingDelete?.name}”</span> ({pendingDelete?.code})? This frees one slot of your embroidery limit, its name and code can be used again, its images are removed, and the records below it move up one place.
+          Delete <span className="font-semibold">“{nameWithType(pendingDelete?.name, pendingDelete?.embroideryType)}”</span> ({pendingDelete?.code})? This frees one slot of your embroidery limit, its name and code can be used again, its images are removed, and the records below it move up one place.
         </p>
       </Modal>
     </div>

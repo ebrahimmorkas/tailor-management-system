@@ -27,7 +27,8 @@
 //                  set's pieces use it. A piece has at most one of each kind,
 //                  so a kind's quantities add up to at most the set's.
 //   fabrics:     FabricLine[] - what the pieces are cut from (orderFabrics.js);
-//                  empty when the vendor has no Fabric Master
+//                  only the customer's own cloth, or empty, when the vendor
+//                  has no Fabric Master
 // }
 //
 // Pricing (all in whole cents, so decimals never drift):
@@ -350,9 +351,11 @@ export const formStateFromOrder = (order) => {
  * picked / typed - every price is worked out again on the server.
  * Tags of a kind that is not included (hidden) are left out.
  */
-export const buildOrderPayload = ({ orderNumber, customer, selectedTypeIds, sections, available, fabricCatalog }) => ({
+export const buildOrderPayload = ({ orderNumber, customer, deliveryDate, payment, selectedTypeIds, sections, available, fabricCatalog }) => ({
   orderNumber: orderNumber || null,
   customerId: customer?._id || null,
+  deliveryDate,
+  payment,
   items: selectedTypeIds.filter((typeId) => sections[typeId]).map((typeId) => {
     const section = sections[typeId];
     const include = includedDesigns(section, available);

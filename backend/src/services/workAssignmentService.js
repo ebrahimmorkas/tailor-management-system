@@ -356,15 +356,15 @@ const flowShortfall = (set, workId, byWork, piecesAfter) => {
 
 /**
  * Gives one work's pieces of an order to one or more workers in one go:
- * each share is a worker and their pieces of each measurement set. The
- * pieces are with the workers from givenDate (default today). The cloth's
- * flow only suggests the order - work given early is noted in its history,
+ * each share is a worker, their pieces of each measurement set and their own
+ * priority and dates. The pieces are with a worker from their givenDate
+ * (default today). The cloth's flow only suggests the order - work given early is noted in its history,
  * never refused.
  * @param {Object} data - validated assignWorkSchema, ids decoded
  */
 const assignWork = async (vendorId, orderId, data, actor) => {
     try {
-        const { workId, shares, priority, startDate, endDate, instructions, givenDate } = data;
+        const { workId, shares } = data;
         return await orderService.withOrderLock(vendorId, orderId, async () => {
             try {
                 const order = await orderService.findLiveOrder(vendorId, orderId, { orderNumber: 1, orderDate: 1, customer: 1, items: 1, status: 1 });
@@ -382,10 +382,22 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                     return common.returnResult(false, 404, `A worker picked is no longer active or no longer does ${work.name}. Reload and pick again.`);
                 }
 
-                const given = toDate(givenDate) || today();
-                if (given > today()) return common.returnResult(false, 400, 'The given date cannot be in the future.');
-                if (given < startOfDay(toDay(order.orderDate), TIMEZONE)) {
-                    return common.returnResult(false, 400, 'The given date cannot be before the order date.');
+                // Each worker's own priority and dates.
+                const planByWorker = new Map();
+                const startOfToday = today();
+                const orderDay = startOfDay(toDay(order.orderDate), TIMEZONE);
+                for (const entry of shares) {
+                    const { name } = workerById.get(String(entry.workerId));
+                    const given = toDate(entry.givenDate) || startOfToday;
+                    if (given > startOfToday) return common.returnResult(false, 400, `${name}: the given date cannot be in the future.`);
+                    if (given < orderDay) return common.returnResult(false, 400, `${name}: the given date cannot be before the order date.`);
+                    planByWorker.set(String(entry.workerId), {
+                        priority: entry.priority,
+                        priorityRank: WORK_PRIORITY_RANK[entry.priority],
+                        startDate: toDate(entry.startDate),
+                        endDate: toDate(entry.endDate),
+                        givenDate: given
+                    });
                 }
 
                 const setsByLine = new Map(orderProgressService.listOrderSets(order).map((set) => [set.lineKey, set]));
@@ -419,6 +431,7 @@ const assignWork = async (vendorId, orderId, data, actor) => {
 
                 const now = new Date();
                 const docs = picked.map(({ set, worker, pieces }) => ({
+                    ...planByWorker.get(String(worker._id)),
                     vendorId,
                     orderId: order._id,
                     orderNumber: order.orderNumber,
@@ -436,16 +449,10 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                     workerName: worker.name,
                     pieces,
                     completedPieces: 0,
-                    priority,
-                    priorityRank: WORK_PRIORITY_RANK[priority],
-                    startDate: toDate(startDate),
-                    endDate: toDate(endDate),
-                    instructions,
                     workStatus: WORK_STATUSES.IN_PROGRESS,
-                    givenDate: given,
                     history: [
                         historyEntry('ASSIGNED', actor, `${pieces} piece(s) to ${worker.name}${earlyNotes.get(set.lineKey) || ''}`),
-                        historyEntry('GIVEN', actor, `Given on ${toDay(given)}`)
+                        historyEntry('GIVEN', actor, `Given on ${toDay(planByWorker.get(String(worker._id)).givenDate)}`)
                     ],
                     status: 'A',
                     createdBy: actor._id || null,
@@ -539,7 +546,7 @@ const fetchAssignmentById = async (vendorId, id) => {
 // ---------------------------------------------------------------------------
 
 /**
- * Pieces, priority, dates and instructions of open work. Pieces cannot go
+ * Pieces, priority and dates of open work. Pieces cannot go
  * below what is done, nor above what the set has left for this work.
  */
 const updateAssignment = async (vendorId, id, data, actor) => {
@@ -547,7 +554,7 @@ const updateAssignment = async (vendorId, id, data, actor) => {
         return await withAssignment(vendorId, id, {}, async (assignment) => {
             try {
                 if (!OPEN_WORK_STATUSES.includes(assignment.workStatus)) return notOpenResult(assignment);
-                const { pieces, priority, startDate, endDate, instructions } = data;
+                const { pieces, priority, startDate, endDate } = data;
                 if (pieces < Math.max(assignment.completedPieces, 1)) {
                     return common.returnResult(false, 400, `${assignment.completedPieces} piece(s) are already done, so pieces cannot be fewer.`);
                 }
@@ -570,7 +577,6 @@ const updateAssignment = async (vendorId, id, data, actor) => {
                     priorityRank: WORK_PRIORITY_RANK[priority],
                     startDate: toDate(startDate),
                     endDate: toDate(endDate),
-                    instructions,
                     updatedBy: actor._id || null
                 };
                 if (done) {

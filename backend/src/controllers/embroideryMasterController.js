@@ -11,6 +11,8 @@ const formatEmbroidery = (embroidery) => {
         return {
             _id: common.encodeId(embroidery._id),
             name: embroidery.name,
+            // 'HAND' | 'MACHINE'; null = saved before types existed.
+            embroideryType: embroidery.embroideryType ?? null,
             code: embroidery.code,
             price: embroidery.price ?? null,
             description: embroidery.description ?? null,

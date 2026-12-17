@@ -9,6 +9,8 @@
 //     pieces:         string - whole number
 //     metersPerPiece: string - meters for ONE piece; shop: required,
 //                              customer: optional (for reference only)
+//     metersBrought:  string - customer: meters of their cloth they brought
+//                              (optional; compared with what is needed)
 //     rolls:          Array<{ rollId, rollNumber, rollSize, meters: string }>
 //                     - shop, while stock is tracked: what is cut from which
 //                       roll; their meters add up to pieces x metersPerPiece
@@ -17,8 +19,9 @@
 // the customer's own fabric is free.
 //
 // fabricCatalog: { on, stockTracked, items, byId } - on = the vendor has
-// Fabric Master (every piece needs a fabric); stockTracked = rolls are
-// picked and cut when the order is saved.
+// Fabric Master (every piece needs a fabric); off = only the customer's own
+// cloth can be noted, for some or all pieces, or not at all. stockTracked =
+// rolls are picked and cut when the order is saved.
 
 import { sanitizeDecimalInput, decimalTextToNumber, formatNumber } from '../../../utils/number';
 import { priceToCents } from '../../../utils/price';
@@ -42,8 +45,11 @@ export const createFabricLine = (source = FABRIC_SOURCES.shop, pieces = '1') => 
   fabricId: '',
   pieces,
   metersPerPiece: '',
+  metersBrought: '',
   rolls: [],
 });
+
+const savedMeters = (value) => (value === null || value === undefined ? '' : String(value));
 
 /**
  * A fabric row as a saved order has it (see the backend's order-for-edit):
@@ -54,14 +60,18 @@ export const fabricLineFromSaved = (line) => ({
   source: line.source,
   fabricId: line.fabricId || '',
   pieces: String(line.pieces),
-  metersPerPiece: line.metersPerPiece === null || line.metersPerPiece === undefined ? '' : String(line.metersPerPiece),
+  metersPerPiece: savedMeters(line.metersPerPiece),
+  metersBrought: savedMeters(line.metersBrought),
   rolls: (line.rolls || []).map((roll) => ({
     rollId: roll.rollId, rollNumber: roll.rollNumber, rollSize: roll.rollSize, meters: String(roll.meters),
   })),
 });
 
-/** A copy of the rows for another set: same fabrics / pieces / meters, rolls picked again. */
-export const copyFabricLines = (lines) => lines.map((line) => ({ ...line, id: nextLineId(), rolls: [] }));
+/**
+ * A copy of the rows for another set: same fabrics / pieces / meters. Rolls
+ * are picked again, and the meters brought are not counted twice.
+ */
+export const copyFabricLines = (lines) => lines.map((line) => ({ ...line, id: nextLineId(), metersBrought: '', rolls: [] }));
 
 /** Meters as typed: digits and one dot, 2 decimals. */
 export const sanitizeMeters = (text) => sanitizeDecimalInput(text, { decimals: 2, maxWholeDigits: 4 });
@@ -85,6 +95,19 @@ export const lineTotalMeters = (line) => {
   return perPiece === null || pieces === 0 ? null : round2(pieces * perPiece);
 };
 
+/**
+ * The customer's cloth against what its pieces need:
+ * { brought, needed, left } - needed / left null while the meters for one
+ * piece are missing, left below 0 = short. null when nothing was entered.
+ */
+export const broughtMeters = (line) => {
+  if (line.source !== FABRIC_SOURCES.customer) return null;
+  const brought = metersOf(line.metersBrought);
+  if (brought === null) return null;
+  const needed = lineTotalMeters(line);
+  return { brought, needed, left: needed === null ? null : round2(brought - needed) };
+};
+
 /** Meters picked from the rolls. */
 export const pickedMeters = (line) => round2(line.rolls.reduce((sum, roll) => sum + (decimalTextToNumber(roll.meters, 2) || 0), 0));
 
@@ -105,14 +128,15 @@ export const setFabricCents = (set, fabricCatalog) => {
 
 /**
  * Problems with a set's fabrics:
- *   { set?: string, lines: { [lineId]: { fabricId?, pieces?, metersPerPiece?, rolls? } } }
+ *   { set?: string, lines: { [lineId]: { fabricId?, pieces?, metersPerPiece?, metersBrought?, rolls? } } }
  * nothing to fix = { lines: {} }.
  */
 export const validateFabrics = (set, quantity, limits, fabricCatalog) => {
   const result = { lines: {} };
-  if (!fabricCatalog?.on) return result;
+  if (!fabricCatalog) return result;
   const lines = set.fabrics;
   if (lines.length === 0) {
+    if (!fabricCatalog.on) return result;
     result.set = 'Choose the fabric for its pieces.';
     return result;
   }
@@ -128,6 +152,12 @@ export const validateFabrics = (set, quantity, limits, fabricCatalog) => {
     const perPiece = metersOf(perPieceText);
     if (perPieceText && perPiece === null) errors.metersPerPiece = 'More than 0, up to 2 decimals.';
     else if (perPiece !== null && perPiece > limits.metersPerPieceMax) errors.metersPerPiece = `At most ${limits.metersPerPieceMax} m.`;
+
+    if (line.source === FABRIC_SOURCES.customer && line.metersBrought.trim()) {
+      const brought = metersOf(line.metersBrought);
+      if (brought === null) errors.metersBrought = 'More than 0, up to 2 decimals.';
+      else if (brought > limits.metersBroughtMax) errors.metersBrought = `At most ${limits.metersBroughtMax} m.`;
+    }
 
     if (line.source === FABRIC_SOURCES.shop) {
       const fabric = fabricCatalog.byId.get(line.fabricId);
@@ -150,7 +180,9 @@ export const validateFabrics = (set, quantity, limits, fabricCatalog) => {
   });
 
   const covered = fabricPieces(lines);
-  if (!result.set && covered !== quantity) {
+  if (!result.set && !fabricCatalog.on && covered > quantity) {
+    result.set = `The customer's fabric covers ${covered} pieces, but this measurement has only ${quantity}.`;
+  } else if (!result.set && fabricCatalog.on && covered !== quantity) {
     result.set = `The fabrics cover ${covered} of ${quantity} piece${quantity === 1 ? '' : 's'} - every piece needs exactly one fabric.`;
   }
   return result;
@@ -181,12 +213,13 @@ export const rollUsage = (sections, excludeLineId) => {
 };
 
 /** A set's rows for the API (stock rolls only while stock is tracked). */
-export const fabricLinesPayload = (lines, fabricCatalog) => (fabricCatalog?.on ? lines.map((line) => (
+export const fabricLinesPayload = (lines, fabricCatalog) => lines.map((line) => (
   line.source === FABRIC_SOURCES.customer
     ? {
       source: FABRIC_SOURCES.customer,
       pieces: Number(line.pieces),
       metersPerPiece: metersOf(line.metersPerPiece),
+      metersBrought: metersOf(line.metersBrought),
     }
     : {
       source: FABRIC_SOURCES.shop,
@@ -197,4 +230,4 @@ export const fabricLinesPayload = (lines, fabricCatalog) => (fabricCatalog?.on ?
         ? line.rolls.map((roll) => ({ rollId: roll.rollId, meters: decimalTextToNumber(roll.meters, 2) }))
         : [],
     }
-)) : []);
+));

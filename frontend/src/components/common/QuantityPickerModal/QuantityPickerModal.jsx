@@ -5,6 +5,7 @@ import Checkbox from '../Checkbox/Checkbox';
 import InputField from '../InputField/InputField';
 import SearchInput from '../SearchInput/SearchInput';
 import ImageGalleryModal from '../ImageGalleryModal';
+import SegmentedControl from '../SegmentedControl/SegmentedControl';
 
 const QUANTITY_PATTERN = /^\d+$/;
 
@@ -47,6 +48,10 @@ const QUANTITY_PATTERN = /^\d+$/;
  *   item's images full size
  * @param {(item: Object) => string} [props.getItemMeta] - one short extra line
  *   per item, e.g. its price ('' = nothing)
+ * @param {Array<{ value: string, label: string }>} [props.filterOptions] - buttons
+ *   that narrow the list (an "All" one is added), e.g. Hand / Machine
+ * @param {(item: Object) => string} [props.getFilterValue] - the option an item
+ *   belongs to; required with filterOptions
  */
 const QuantityPickerModal = ({
   isOpen,
@@ -66,19 +71,24 @@ const QuantityPickerModal = ({
   id = 'quantity-picker',
   showImages = false,
   getItemMeta = null,
+  filterOptions = null,
+  getFilterValue = null,
 }) => {
   // id -> quantity text, in the order they were ticked.
   const [draft, setDraft] = useState(() => new Map(value.map((pick) => [pick.id, pick.quantity])));
   const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState('all');
+  const filtering = !!filterOptions?.length && !!getFilterValue;
   // The item whose images are open full size, or null.
   const [galleryItem, setGalleryItem] = useState(null);
 
   const visibleItems = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return items;
-    return items.filter((item) => [item.name, item.code, item.description]
+    const pool = filtering && filter !== 'all' ? items.filter((item) => getFilterValue(item) === filter) : items;
+    if (!term) return pool;
+    return pool.filter((item) => [item.name, item.code, item.description]
       .some((text) => text && text.toLowerCase().includes(term)));
-  }, [items, search]);
+  }, [items, search, filter, filtering, getFilterValue]);
 
   const quantityDigits = String(quantityMax).length;
   let total = 0;
@@ -159,12 +169,21 @@ const QuantityPickerModal = ({
             totalCount={items.length}
           />
         )}
+        {filtering && items.length > 0 && (
+          <SegmentedControl
+            ariaLabel="Show"
+            size="md"
+            options={[{ value: 'all', label: 'All' }, ...filterOptions]}
+            value={filter}
+            onChange={setFilter}
+          />
+        )}
         {problem && <p className="text-sm text-red-600" role="alert">{problem}</p>}
 
         {items.length === 0 ? (
           <p className="rounded-lg border border-dashed border-gray-300 px-4 py-6 text-center text-sm text-gray-500">{emptyText}</p>
         ) : visibleItems.length === 0 ? (
-          <p className="px-1 py-4 text-center text-sm text-gray-500">No {itemNoun} matches “{search.trim()}”.</p>
+          <p className="px-1 py-4 text-center text-sm text-gray-500">{search.trim() ? `No ${itemNoun} matches “${search.trim()}”.` : `No ${itemNoun} of this kind.`}</p>
         ) : (
           <ul className="max-h-[50vh] divide-y divide-gray-100 overflow-y-auto rounded-lg border border-gray-200">
             {visibleItems.map((item) => {

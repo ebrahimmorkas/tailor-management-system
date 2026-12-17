@@ -26,6 +26,8 @@ import {
   formStateFromOrder,
 } from '../orderForm';
 import { rollUsage, copyFabricLines } from '../orderFabrics';
+import { EMPTY_PAYMENT, paymentFromSaved, paymentSummary, paymentPayload } from '../orderPayment';
+import PaymentFields from '../components/PaymentFields';
 import InputField from '../../../../components/common/InputField/InputField';
 import { useToast, useErrorToast } from '../../../../components/common/Toast';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
@@ -82,8 +84,12 @@ const ORDER_NUMBER_PATTERN = /[^A-Z0-9/-]/g;
  *      Unticking asks, then only hides the tags.
  *   6. per set - its fabrics (when the vendor has Fabric Master): shop
  *      fabric (priced per meter, cut from picked rolls while stock is kept)
- *      or the customer's own; their pieces add up to the set's quantity.
- *   7. Save - checked and priced again on the server; the rolls are cut and
+ *      or the customer's own (with the meters they brought); their pieces add
+ *      up to the set's quantity. Without Fabric Master only the customer's
+ *      own cloth can be noted, and it is optional.
+ *   7. the payment - an optional advance and how the advance / the rest is
+ *      paid (GPay or Cash, optional).
+ *   8. Save - checked and priced again on the server; the rolls are cut and
  *      the order number given (or typed, when Company Settings says so).
  * Cloths and their sub types share a colour; sub types are labelled as such.
  * Removing a cloth, sub type or set that has typed data asks first, and so
@@ -120,6 +126,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   const [orderNumber, setOrderNumber] = useState('');
   // The day promised to the customer (a Date, or null).
   const [deliveryDate, setDeliveryDate] = useState(null);
+  const [payment, setPayment] = useState(EMPTY_PAYMENT);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   // The last order saved here: { orderNumber, totalAmount }.
@@ -158,6 +165,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
           const state = formStateFromOrder(order);
           setEditedOrder({ orderNumber: order.orderNumber, orderDate: order.orderDate, status: order.status });
           setDeliveryDate(dayToDate(toDateInputValue(order.deliveryDate)));
+          setPayment(paymentFromSaved(order.payment));
           setCustomer(state.customer);
           setSelectedTypeIds(state.selectedTypeIds);
           setSections(state.sections);
@@ -432,7 +440,11 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     setOpenTypeIds([]);
     setOrderNumber('');
     setDeliveryDate(null);
+    setPayment(EMPTY_PAYMENT);
   };
+
+  const grandTotalCents = selectedTypeIds.reduce((sum, id) => sum + (sectionSummaries[id]?.amountCents || 0), 0);
+  const paymentFigures = paymentSummary(payment, grandTotalCents);
 
   // What still needs doing before the order can be saved.
   const problems = (() => {
@@ -443,6 +455,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     if (selectedTypeIds.length === 0) list.push('Select at least one cloth.');
     const withErrors = selectedTypeIds.filter((id) => sectionSummaries[id]?.hasErrors).map((id) => typeById.get(id)?.name || 'a cloth');
     if (withErrors.length) list.push(`Fix what is marked "Check" in ${listNames(withErrors)}.`);
+    if (selectedTypeIds.length && paymentFigures.error) list.push(paymentFigures.error);
     return list;
   })();
 
@@ -458,15 +471,17 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       const payload = buildOrderPayload({
         orderNumber: isManualNumber ? orderNumber.trim() : null,
         customer,
+        deliveryDate: dateToDay(deliveryDate),
+        payment: paymentPayload(payment, grandTotalCents),
         selectedTypeIds,
         sections,
         available: designsAvailable,
         fabricCatalog,
       });
-      payload.deliveryDate = dateToDay(deliveryDate);
       if (isEdit) {
         // The order number never changes - it is not sent.
-        const result = await api.updateOrder(orderId, { customerId: payload.customerId, items: payload.items, deliveryDate: payload.deliveryDate });
+        const { customerId, items, deliveryDate: day, payment: paid } = payload;
+        const result = await api.updateOrder(orderId, { customerId, items, deliveryDate: day, payment: paid });
         rollsCache.current.clear();
         toast.success(result.message || `Order ${result.orderNumber} updated.`);
         navigate(`${basePath}/${encodeURIComponent(orderId)}`);
@@ -598,7 +613,6 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
 
   const { features } = data;
   let totalQuantity = 0;
-  let grandTotalCents = 0;
   const accordionItems = [];
   selectedTypeIds.forEach((typeId, index) => {
     const clothType = typeById.get(typeId);
@@ -606,7 +620,6 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     const summary = sectionSummaries[typeId];
     if (!clothType || !section || !summary) return;
     totalQuantity += summary.quantity;
-    grandTotalCents += summary.amountCents;
     const showSubTypes = subTypesEnabled && clothType.subTypes.length > 0;
     const color = clothColorAt(index);
     accordionItems.push({
@@ -763,6 +776,16 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
             itemClassName="bg-white shadow-sm"
             panelClassName="border-t border-gray-100 p-4 sm:p-5"
           />
+
+          <Panel title="Payment" description="Advance and payment method - both optional, and can be changed later from Edit.">
+            <PaymentFields
+              value={payment}
+              onChange={(patch) => setPayment((prev) => ({ ...prev, ...patch }))}
+              totalCents={grandTotalCents}
+              summary={paymentFigures}
+              sanitizeAdvance={(text) => sanitizeAmount(text, limits)}
+            />
+          </Panel>
 
           <div className="flex flex-col gap-2 rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm text-gray-700 shadow-sm sm:flex-row sm:items-center sm:justify-between">
             <span className="flex flex-wrap items-center gap-x-4 gap-y-1">

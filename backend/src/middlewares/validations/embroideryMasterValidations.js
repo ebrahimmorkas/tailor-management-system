@@ -9,7 +9,8 @@ import {
     EMBROIDERY_CODE_MIN_LENGTH,
     EMBROIDERY_CODE_MAX_LENGTH,
     EMBROIDERY_CODE_PATTERN,
-    EMBROIDERY_DESCRIPTION_MAX_LENGTH
+    EMBROIDERY_DESCRIPTION_MAX_LENGTH,
+    EMBROIDERY_TYPE_VALUES
 } from '../../models/EmbroideryMaster.js';
 
 export const EMBROIDERY_SORT_OPTIONS = ['precedence', 'newest', 'oldest', 'nameAsc', 'nameDesc', 'codeAsc', 'codeDesc', 'recentlyUpdated'];
@@ -41,6 +42,18 @@ const name = Joi.string()
         'any.required': '{{#label}} is required.',
         'embroideryName.empty': '{{#label}} must contain at least one visible character.',
         'embroideryName.max': `{{#label}} must be at most ${EMBROIDERY_NAME_MAX_LENGTH} characters long.`
+    });
+
+// Hand or machine work.
+const embroideryType = Joi.string()
+    .valid(...EMBROIDERY_TYPE_VALUES)
+    .required()
+    .label('Embroidery type')
+    .messages({
+        'any.only': 'Choose hand or machine embroidery.',
+        'string.base': 'Choose hand or machine embroidery.',
+        'string.empty': 'Choose hand or machine embroidery.',
+        'any.required': 'Choose hand or machine embroidery.'
     });
 
 // Typed by the vendor; stored upper-cased. No spaces inside.
@@ -96,10 +109,11 @@ const encodedId = Joi.string()
         'any.required': '{{#label}} is required.'
     });
 
-// POST /create-embroidery  multipart: { name, code, price, description?, precedence?, imageOrder? }
+// POST /create-embroidery  multipart: { name, embroideryType, code, price, description?, precedence?, imageOrder? }
 // + files in "images" (no precedence / past the end = last)
 export const createEmbroiderySchema = Joi.object({
     name,
+    embroideryType,
     code,
     description,
     price,
@@ -107,12 +121,13 @@ export const createEmbroiderySchema = Joi.object({
     imageOrder: imageOrderField
 });
 
-// PUT /update-embroidery/:id  multipart: { name, code, price, description?, precedence?, imageOrder? }
+// PUT /update-embroidery/:id  multipart: { name, embroideryType, code, price, description?, precedence?, imageOrder? }
 // + new files in "images". The whole record is sent (a missing description =
 // cleared); no precedence = keep its place; no imageOrder = keep the images
 // and add the new ones after them.
 export const updateEmbroiderySchema = Joi.object({
     name,
+    embroideryType,
     code,
     description,
     price,
@@ -145,6 +160,8 @@ export const listEmbroideriesQuerySchema = Joi.object({
         .messages({ 'string.max': `{{#label}} must be at most ${EMBROIDERY_NAME_MAX_LENGTH} characters long.` }),
     status: Joi.string().valid(...EMBROIDERY_STATUS_FILTERS).default('all').label('Status')
         .messages({ 'any.only': '{{#label}} must be one of: all, A (active), I (inactive).' }),
+    embroideryType: Joi.string().valid('all', ...EMBROIDERY_TYPE_VALUES).default('all').label('Embroidery type')
+        .messages({ 'any.only': `{{#label}} must be one of: all, ${EMBROIDERY_TYPE_VALUES.join(', ')}.` }),
     sortBy: Joi.string().valid(...EMBROIDERY_SORT_OPTIONS).default('precedence').label('Sort')
         .messages({ 'any.only': `{{#label}} must be one of: ${EMBROIDERY_SORT_OPTIONS.join(', ')}.` }),
     // Created-date range, both inclusive.

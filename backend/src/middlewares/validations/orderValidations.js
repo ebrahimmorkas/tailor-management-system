@@ -4,7 +4,7 @@ import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
 import { encodedId } from './common/encodedIdValidations.js';
-import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES, SET_KEY_MAX_LENGTH, ORDER_WORK_STAGE_VALUES } from '../../models/Order.js';
+import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES, PAYMENT_METHOD_VALUES, SET_KEY_MAX_LENGTH, ORDER_WORK_STAGE_VALUES } from '../../models/Order.js';
 
 // What one order item may hold. A sub type (or a cloth without sub types) has
 // 1..measurementSetsMax measurement sets, each with its own quantity,
@@ -41,6 +41,8 @@ export const ORDER_LIMITS = Object.freeze({
     // Meters for one piece: more than 0, up to 2 decimals.
     metersPerPieceMax: 1000,
     metersDecimals: 2,
+    // Meters of their own cloth a customer brought for one fabric row.
+    metersBroughtMax: 9999.99,
     // Rolls one fabric row is cut from (joined, e.g. 4 m + 4 m for 8 m).
     rollsPerFabricMax: 50,
     // Clothes in one order, and sub types of one cloth.
@@ -184,6 +186,14 @@ const fabricLine = Joi.object({
         otherwise: decimalNumber('Meters for one piece', { max: ORDER_LIMITS.metersPerPieceMax, scale: METERS_SCALE, decimals: ORDER_LIMITS.metersDecimals })
             .allow(null).default(null)
     }),
+    // Customer's fabric only: meters they brought to the shop. Optional, and
+    // only compared with what is needed on the screen - never refused.
+    metersBrought: Joi.when('source', {
+        is: 'customer',
+        then: decimalNumber('Meters brought', { max: ORDER_LIMITS.metersBroughtMax, scale: METERS_SCALE, decimals: ORDER_LIMITS.metersDecimals })
+            .allow(null).default(null),
+        otherwise: Joi.valid(null).default(null).messages({ 'any.only': "Meters brought is only for the customer's own fabric." })
+    }),
     rolls: Joi.when('source', {
         is: 'shop',
         then: list(rollCut, 'Rolls', ORDER_LIMITS.rollsPerFabricMax, 'rollId').default([]),
@@ -225,27 +235,42 @@ const measurementSet = Joi.object({
     fabrics: list(fabricLine, 'Fabrics', ORDER_LIMITS.fabricLinesMax).default([])
 });
 
+// An optional amount of money: 0 up to amountMax, at most 2 decimals.
+const optionalMoney = (label) => Joi.number()
+    .min(ORDER_LIMITS.amountMin)
+    .max(ORDER_LIMITS.amountMax)
+    .custom((value, helpers) => {
+        const scaled = value * AMOUNT_SCALE;
+        if (Math.abs(scaled - Math.round(scaled)) > EPSILON) return helpers.error('decimal.places');
+        return Math.round(scaled) / AMOUNT_SCALE;
+    })
+    .allow(null)
+    .default(null)
+    .label(label)
+    .messages({
+        'number.base': '{{#label}} must be a number.',
+        'number.min': `{{#label}} cannot be below ${ORDER_LIMITS.amountMin}.`,
+        'number.max': `{{#label}} must be at most ${ORDER_LIMITS.amountMax}.`,
+        'number.unsafe': `{{#label}} must be at most ${ORDER_LIMITS.amountMax}.`,
+        'decimal.places': `{{#label}} can have at most ${ORDER_LIMITS.amountDecimals} decimals.`
+    });
+
+const paymentMethod = (label) => Joi.string().valid(...PAYMENT_METHOD_VALUES).allow(null).default(null).label(label)
+    .messages({ 'any.only': '{{#label}} must be GPay or Cash.', 'string.base': '{{#label}} must be GPay or Cash.' });
+
+// Nothing here is compulsory. The service checks the advance against the
+// order's total (worked out there). Left out on an edit = kept as saved.
+const payment = Joi.object({
+    advance: optionalMoney('Advance'),
+    advanceMethod: paymentMethod('Advance payment method'),
+    balanceMethod: paymentMethod('Remaining payment method')
+}).label('Payment').messages({ 'object.base': '{{#label}} is invalid.' });
+
 const orderBlock = Joi.object({
     // null = the cloth's own block (no sub types).
     subTypeId: encodedId('Sub type').allow(null).default(null),
     // Typed over the calculated amount; null = use the calculated one.
-    amount: Joi.number()
-        .min(ORDER_LIMITS.amountMin)
-        .max(ORDER_LIMITS.amountMax)
-        .custom((value, helpers) => {
-            const scaled = value * AMOUNT_SCALE;
-            if (Math.abs(scaled - Math.round(scaled)) > EPSILON) return helpers.error('decimal.places');
-            return Math.round(scaled) / AMOUNT_SCALE;
-        })
-        .allow(null)
-        .default(null)
-        .label('Amount')
-        .messages({
-            'number.base': '{{#label}} must be a number.',
-            'number.min': `{{#label}} cannot be below ${ORDER_LIMITS.amountMin}.`,
-            'number.max': `{{#label}} must be at most ${ORDER_LIMITS.amountMax}.`,
-            'decimal.places': `{{#label}} can have at most ${ORDER_LIMITS.amountDecimals} decimals.`
-        }),
+    amount: optionalMoney('Amount'),
     sets: list(measurementSet, 'Measurements', ORDER_LIMITS.measurementSetsMax).min(1).required()
 });
 
@@ -263,7 +288,8 @@ const orderContentKeys = {
         .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' }),
     // The day promised to the customer (optional); not before the order date
     // - checked by the service.
-    deliveryDate: optionalDay('Delivery date')
+    deliveryDate: optionalDay('Delivery date'),
+    payment
 };
 
 export const createOrderSchema = Joi.object({

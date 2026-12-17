@@ -305,6 +305,8 @@ const assignWork = async (req, res) => {
         const orderId = common.tryDecodeId(req.params.orderId);
         const workId = common.tryDecodeId(req.body.workId);
         const shares = req.body.shares.map((entry) => ({
+            // The worker's own priority and dates.
+            ...entry,
             workerId: common.tryDecodeId(entry.workerId),
             lines: decodeLines(entry.lines)
         }));

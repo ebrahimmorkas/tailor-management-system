@@ -441,6 +441,7 @@ const Dropdown = ({
       <div className="relative" ref={dropdownRef}>
         {/* Selected Value Display */}
         <div
+          id={id || undefined}
           onClick={toggleDropdown}
           className={containerClasses}
           aria-haspopup="listbox"

@@ -8,6 +8,7 @@ import QuantityAllocator, { allocatedRows, allocationErrors } from '../../../../
 import { useErrorToast } from '../../../../components/common/Toast';
 import * as api from '../api/workAssignmentApi';
 import { dayOf, dateOf, lineKeyOf } from '../constants/workAssignment';
+import { orderCustomerText } from '../../../../components/common/OrderCustomerLabel';
 
 // Pieces of a set still with workers (the most any one work holds).
 const withWorkers = (set) => set.works.reduce((most, w) => Math.max(most, w.open), 0);
@@ -88,7 +89,7 @@ const DeliverOrderModal = ({ data, onClose, onDelivered }) => {
       <Modal
         isOpen
         onClose={busy ? undefined : onClose}
-        title={`Deliver · Order ${data.order.orderNumber}`}
+        title={`Deliver · ${orderCustomerText({ name: data.order.customer?.name, orderNumber: data.order.orderNumber })}`}
         size="lg"
         footer={(
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

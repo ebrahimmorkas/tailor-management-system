@@ -17,6 +17,7 @@ import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 import { formatPrice } from '../../../../utils/price';
 import { ORDER_STAGES, stageOf } from '../../workAssignment/constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Newest first' },
@@ -197,9 +198,9 @@ const OrdersPage = ({ basePath }) => {
   const isBusy = (row) => actions.busyId === row._id;
 
   const columns = [
-    { key: 'orderNumber', label: 'Order No.', width: '130px', render: (row) => <span className="font-mono font-medium text-gray-900">{row.orderNumber}</span> },
-    { key: 'orderDate', label: 'Order date', width: '130px', render: (row) => formatZonedDate(row.orderDate) },
     { key: 'customer', label: 'Customer', render: (row) => <CustomerCell customer={row.customer} /> },
+    { key: 'orderNumber', label: 'Order No.', width: '130px', render: (row) => <span className="font-mono text-gray-700">{row.orderNumber}</span> },
+    { key: 'orderDate', label: 'Order date', width: '130px', render: (row) => formatZonedDate(row.orderDate) },
     { key: 'totalQuantity', label: 'Total qty', width: '100px', align: 'right', render: (row) => <span className="tabular-nums">{row.totalQuantity}</span> },
     { key: 'totalAmount', label: 'Total amount', width: '140px', align: 'right', render: (row) => <span className="font-medium tabular-nums text-gray-900">{amountText(row.totalAmount)}</span> },
     { key: 'status', label: 'Status', width: '110px', render: (row) => <StatusBadge status={row.status} /> },
@@ -323,14 +324,19 @@ const OrdersPage = ({ basePath }) => {
             )}
             renderMobileCard={(row) => (
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-semibold text-gray-900">{row.orderNumber}</span>
-                  <span className="flex flex-wrap justify-end gap-1">
+                <div className="flex items-start justify-between gap-2">
+                  <OrderCustomerLabel
+                    layout="stacked"
+                    size="md"
+                    name={row.customer?.name}
+                    phone={row.customer?.phoneNumber}
+                    orderNumber={row.orderNumber}
+                  />
+                  <span className="flex shrink-0 flex-wrap justify-end gap-1">
                     <WorkStageBadge row={row} />
                     <StatusBadge status={row.status} />
                   </span>
                 </div>
-                <CustomerCell customer={row.customer} />
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm text-gray-600">
                   <span>{formatZonedDate(row.orderDate)}</span>
                   <span>

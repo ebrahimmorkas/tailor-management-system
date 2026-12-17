@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
@@ -125,11 +125,11 @@ const SetTitle = ({ index, set, fields, include, hasErrors }) => {
 
 // The Embroidery or Makkhi tagged on one set: chips ("CODE · Name × 2"),
 // "x of y pieces" and the "Add ..." link that opens the picker.
-const DesignTags = ({ design, tags, catalog, pieces, error, onAdd, onRemoveTag }) => {
+const DesignTags = ({ id, design, tags, catalog, pieces, error, onAdd, onRemoveTag }) => {
   const used = taggedPieces(tags);
   const color = PART_COLORS[design.kind];
   return (
-    <div className={`rounded-lg border border-dashed p-3 ${color.panel}`}>
+    <div id={id} className={`rounded-lg border border-dashed p-3 ${error ? 'border-red-300' : ''} ${color.panel}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className={`text-sm font-semibold ${color.title}`}>
           {design.label}
@@ -272,6 +272,7 @@ const MeasurementSet = memo(({
           {shownDesigns.map((design) => (
             <DesignTags
               key={design.kind}
+              id={`${idPrefix}-${design.kind}`}
               design={design}
               tags={set[design.field]}
               catalog={designCatalog[design.kind]}
@@ -363,9 +364,18 @@ const OrderItemBlock = memo(({
   onAddSet,
   onRemoveSet,
   onCopySet,
+  revealSetIds,
   idPrefix,
 }) => {
   const [openSetIds, setOpenSetIds] = useState([]);
+  // Opened from outside: the sets with a problem the user was sent to.
+  useEffect(() => {
+    if (!revealSetIds?.length) return;
+    const own = block.sets.filter((set) => revealSetIds.includes(set.id)).map((set) => set.id);
+    if (own.length) setOpenSetIds((prev) => [...new Set([...prev, ...own])]);
+    // Only when a new reveal is asked for.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealSetIds]);
   const include = useMemo(() => ({ embroidery: includeEmbroidery, makkhi: includeMakkhi }), [includeEmbroidery, includeMakkhi]);
   const summary = blockSummary(block, unitCents, include, designCatalog, fabricCatalog);
   const amountError = validateBlockAmount(block, limits);
@@ -524,6 +534,8 @@ OrderItemBlock.displayName = 'OrderItemBlock';
  * @param {Function} props.onAddSet - (typeId, blockKey, set) => void
  * @param {Function} props.onRemoveSet - (typeId, blockKey, setId, label) => void
  * @param {Function} props.onCopySet - (typeId, blockKey, targetSetId, sourceSetId) => void
+ * @param {{ blockKeys: string[], setIds: string[] }} [props.reveal] - sub types and
+ *   measurements to open (a new object each time it is asked for)
  */
 const ClothSection = ({
   position,
@@ -552,11 +564,15 @@ const ClothSection = ({
   onAddSet,
   onRemoveSet,
   onCopySet,
+  reveal,
 }) => {
   const typeId = clothType._id;
   const showSubTypes = subTypesEnabled && clothType.subTypes.length > 0;
   // Every sub type starts closed - opened by hand.
   const [openSubTypeIds, setOpenSubTypeIds] = useState([]);
+  useEffect(() => {
+    if (reveal?.blockKeys?.length) setOpenSubTypeIds((prev) => [...new Set([...prev, ...reveal.blockKeys])]);
+  }, [reveal]);
   const subTypeOptions = useMemo(
     () => clothType.subTypes.map((subType) => ({ value: subType._id, label: subType.name })),
     [clothType.subTypes]
@@ -598,6 +614,7 @@ const ClothSection = ({
     onAddSet,
     onRemoveSet,
     onCopySet,
+    revealSetIds: reveal?.setIds,
     idPrefix: `${idPrefix}-${blockKey}`,
   });
 

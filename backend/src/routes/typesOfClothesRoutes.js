@@ -48,6 +48,8 @@ const router = Router();
 // Types
 router.get('/get-types', ...readTypes, validate(listClothTypesQuerySchema, 'query'), clothTypeController.getTypes);
 router.get('/get-type-usage', ...readTypes, clothTypeController.getTypeUsage);
+// The vendor's works, for the type form's "works not needed" choice.
+router.get('/get-work-options', ...readTypes, clothTypeController.getWorkOptions);
 router.get('/get-type/:id', ...readTypes, idParam, clothTypeController.getTypeById);
 
 router.post('/create-type', ...writeTypes('create'), precedenceNeedsReorder, validate(createClothTypeSchema, 'body'), clothTypeController.createType);

@@ -302,6 +302,108 @@ export const sectionHasErrors = (section, limits, available = ALL_DESIGNS, fabri
   return Object.values(section.blocks).some((block) => blockHasErrors(block, limits, include, fabricCatalog));
 };
 
+// ---------------------------------------------------------------------------
+// Where a problem is: the ids the form's fields carry, and every problem of
+// the order in screen order, each saying exactly where it is.
+// ---------------------------------------------------------------------------
+
+/** The id prefixes the cloth sections give their fields (position is 1-based). */
+export const orderFieldIds = Object.freeze({
+  cloth: (position) => `order-${position}`,
+  subTypes: (position) => `order-${position}-sub-types`,
+  block: (position, blockKey) => `order-${position}-${blockKey}`,
+  set: (position, blockKey, setId) => `order-${position}-${blockKey}-${setId}`,
+});
+
+const FABRIC_FIELD_LABELS = Object.freeze([
+  ['fabricId', 'Fabric', 'fabric'],
+  ['pieces', 'Pieces', 'pieces'],
+  ['metersPerPiece', 'Meters for one piece', 'meters'],
+  ['metersBrought', 'Meters the customer brought', 'brought'],
+  ['rolls', 'Rolls', null],
+]);
+
+const SET_FIELD_LABELS = Object.freeze([
+  ['quantity', 'Quantity', 'quantity'],
+  ['description', 'Description', 'description'],
+]);
+
+/**
+ * Every problem in the selected cloths, in screen order:
+ *   [{ key, where, message, fieldId, reveal: { typeId, blockKey?, setId? } }]
+ * where = "Kurta › Pathani › Measurement 2" (no sub type part for a cloth
+ * shown without sub types); fieldId = the id of the field to take the user to;
+ * reveal = the sections to open so it can be seen.
+ *
+ * @param {Object} args
+ * @param {string[]} args.selectedTypeIds - in screen order
+ * @param {Object} args.sections
+ * @param {Map<string, Object>} args.typeById - cloth types ({ name, subTypes })
+ * @param {boolean} args.subTypesEnabled
+ * @param {Object} args.limits
+ * @param {{ embroidery: boolean, makkhi: boolean }} args.available
+ * @param {Object|null} args.fabricCatalog
+ */
+export const listClothProblems = ({ selectedTypeIds, sections, typeById, subTypesEnabled, limits, available = ALL_DESIGNS, fabricCatalog = null }) => {
+  const problems = [];
+  selectedTypeIds.forEach((typeId, index) => {
+    const clothType = typeById.get(typeId);
+    const section = sections[typeId];
+    if (!clothType || !section) return;
+    const position = index + 1;
+    const showSubTypes = hasSubTypes(clothType, subTypesEnabled);
+    const include = includedDesigns(section, available);
+    const subTypeNames = new Map(clothType.subTypes.map((subType) => [subType._id, subType.name]));
+    const add = (where, message, fieldId, reveal) => problems.push({
+      key: `${fieldId}:${problems.length}`, where, message, fieldId, reveal: { typeId, ...reveal },
+    });
+
+    const blockKeys = showSubTypes ? section.subTypeIds.filter((id) => section.blocks[id]) : [BASE_BLOCK];
+    if (showSubTypes && blockKeys.length === 0) {
+      add(clothType.name, `Select at least one sub type, or remove ${clothType.name} from the order.`, orderFieldIds.subTypes(position), {});
+      return;
+    }
+
+    blockKeys.forEach((blockKey) => {
+      const block = section.blocks[blockKey];
+      if (!block) return;
+      const blockWhere = showSubTypes ? `${clothType.name} › ${subTypeNames.get(blockKey) || 'Sub type'}` : clothType.name;
+      const blockPrefix = orderFieldIds.block(position, blockKey);
+      const amountError = validateBlockAmount(block, limits);
+      if (amountError) add(blockWhere, `Amount: ${amountError}`, `${blockPrefix}-amount`, { blockKey });
+
+      block.sets.forEach((set, setIndex) => {
+        const errors = validateSet(set, limits, include, fabricCatalog);
+        if (Object.keys(errors).length === 0) return;
+        const where = `${blockWhere} › Measurement ${setIndex + 1}`;
+        const setPrefix = orderFieldIds.set(position, blockKey, set.id);
+        const reveal = { blockKey, setId: set.id };
+
+        SET_FIELD_LABELS.forEach(([field, , suffix]) => {
+          if (errors[field]) add(where, errors[field], `${setPrefix}-${suffix}`, reveal);
+        });
+        DESIGN_KINDS.forEach(({ kind, field }) => {
+          if (errors[field]) add(where, errors[field], `${setPrefix}-${kind}`, reveal);
+        });
+        if (errors.fabrics) {
+          const fabricsPrefix = `${setPrefix}-fabrics`;
+          set.fabrics.forEach((line, lineIndex) => {
+            const lineErrors = errors.fabrics.lines[line.id];
+            if (!lineErrors) return;
+            const linePrefix = `${fabricsPrefix}-${line.id}`;
+            FABRIC_FIELD_LABELS.forEach(([field, label, suffix]) => {
+              if (!lineErrors[field]) return;
+              add(where, `Fabric ${lineIndex + 1} › ${label}: ${lineErrors[field]}`, suffix ? `${linePrefix}-${suffix}` : linePrefix, reveal);
+            });
+          });
+          if (errors.fabrics.set) add(where, `Fabric: ${errors.fabrics.set}`, fabricsPrefix, reveal);
+        }
+      });
+    });
+  });
+  return problems;
+};
+
 const savedTags = (tags = []) => tags.map((tag) => ({ id: tag.designId, quantity: String(tag.pieces) }));
 
 /** One measurement set as a saved order has it, in form state. */

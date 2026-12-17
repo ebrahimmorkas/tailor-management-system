@@ -14,6 +14,7 @@ import WorkPlanFields from './WorkPlanFields';
 import {
   PRIORITY_BADGE, STATUS_BADGE, statusLabel, priorityLabel, setLabel, formatDay, dayOf, dateOf, isOutHouse, piecesText,
 } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const digits = (text, max = 4) => String(text ?? '').replace(/\D/g, '').slice(0, max);
 
@@ -24,12 +25,12 @@ const Footer = ({ onCancel, onConfirm, busy, label, busyText, variant = 'primary
   </div>
 );
 
-// One line naming the work: "Order 1023 · Kurta › Pathani › Measurement 2 · Stitching → Ahmed".
+// Naming the work: "John Doe · 98765 43210 · Order 1023", then
+// "Kurta › Pathani › Measurement 2" and "Stitching → Ahmed".
 const AssignmentSummary = ({ assignment }) => (
   <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
-    <p className="font-medium text-gray-900">
-      Order <span className="font-mono">{assignment.orderNumber}</span> · {setLabel(assignment)}
-    </p>
+    <OrderCustomerLabel as="p" name={assignment.customerName} phone={assignment.customerPhone} orderNumber={assignment.orderNumber} />
+    <p className="font-medium text-gray-900">{setLabel(assignment)}</p>
     <p className="text-gray-600">
       {assignment.workName} → {assignment.workerName} · {piecesText(assignment.pieces)}
       {assignment.completedPieces > 0 && ` (${assignment.completedPieces} ${isOutHouse(assignment) ? 'returned' : 'done'})`}
@@ -372,7 +373,7 @@ const DetailsDrawer = ({ assignmentId, canEdit, onClose, onDone }) => {
             {a.isOverdue && <Badge variant="red">Overdue</Badge>}
           </div>
           <dl className="grid grid-cols-2 gap-3">
-            <Field label="Order"><span className="font-mono">{a.orderNumber}</span>{a.customerName ? ` · ${a.customerName}` : ''}</Field>
+            <Field label="Customer"><OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} /></Field>
             <Field label="Measurement">{setLabel(a)}</Field>
             <Field label="Work">{a.workName}</Field>
             <Field label="Worker">{a.workerName}</Field>

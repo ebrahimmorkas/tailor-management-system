@@ -21,7 +21,7 @@ const STOCK_CHOICES = [
  * whether that fabric goes back to stock (an explicit choice, nothing
  * pre-selected). Making an order inactive never asks this.
  *
- * @param {Object|null} props.order - { orderNumber, hasStockCuts } - null = closed
+ * @param {Object|null} props.order - { orderNumber, customer?: { name }, hasStockCuts } - null = closed
  * @param {boolean} props.stockTracked - fabric stock is kept for the vendor
  * @param {boolean} [props.busy]
  * @param {(options: { returnToStock: boolean }) => void} props.onConfirm
@@ -58,7 +58,8 @@ const DeleteOrderDialog = ({ order, stockTracked, busy = false, onConfirm, onCan
     >
       <div className="space-y-4">
         <p className="text-sm text-gray-700">
-          Delete order <span className="font-mono font-semibold">{order?.orderNumber}</span>? Its number can never be used again.
+          Delete {order?.customer?.name ? <><span className="font-semibold">{order.customer.name}</span>&apos;s order </> : 'order '}
+          <span className="font-mono font-semibold">{order?.orderNumber}</span>? Its number can never be used again.
         </p>
         {asksStock && (
           <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3">

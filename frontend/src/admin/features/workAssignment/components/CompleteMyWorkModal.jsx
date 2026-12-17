@@ -6,6 +6,7 @@ import TextArea from '../../../../components/common/TextArea/TextArea';
 import { useErrorToast } from '../../../../components/common/Toast';
 import * as api from '../api/workAssignmentApi';
 import { setLabel } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 // Mark some / all pieces done.
 const CompleteMyWorkModal = ({ assignment, limits, onClose, onDone }) => {
@@ -47,7 +48,10 @@ const CompleteMyWorkModal = ({ assignment, limits, onClose, onDone }) => {
       )}
     >
       <div className="space-y-4">
-        <p className="text-sm text-gray-700">{assignment.workName} · Order <span className="font-mono">{assignment.orderNumber}</span> · {setLabel(assignment)}</p>
+        <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm">
+          <OrderCustomerLabel as="p" name={assignment.customerName} phone={assignment.customerPhone} orderNumber={assignment.orderNumber} />
+          <p className="text-gray-700">{assignment.workName} · {setLabel(assignment)}</p>
+        </div>
         <InputField
           label={`Pieces done today (of ${left} left)`}
           id="my-work-pieces"

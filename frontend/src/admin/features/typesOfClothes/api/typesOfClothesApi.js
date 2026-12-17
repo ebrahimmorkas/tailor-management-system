@@ -26,13 +26,24 @@ const withPrecedence = (body, precedence) => (precedence === '' || precedence ==
 export const getTypes = (params, signal) => apiRequest(`${BASE}/get-types?${toQuery(params)}`, { signal });
 
 /**
- * price: number or null (no price). subTypes (optional): [{ name, price }] to
- * create with it, in order.
+ * The vendor's works (active and inactive, in Work Master order), for the
+ * type form's "works needed" choice.
+ * @returns {Promise<{ works: Array<{ _id, name, status }> }>}
  */
-export const createType = ({ name, price, precedence, subTypes }) =>
+export const getWorkOptions = (signal) => apiRequest(`${BASE}/get-work-options`, { signal });
+
+// Only send skippedWorkIds when the form has them (missing = left as they are).
+const withSkippedWorks = (body, skippedWorkIds) => (Array.isArray(skippedWorkIds) ? { ...body, skippedWorkIds } : body);
+
+/**
+ * price: number or null (no price). subTypes (optional): [{ name, price }] to
+ * create with it, in order. skippedWorkIds (optional): works this cloth
+ * never needs.
+ */
+export const createType = ({ name, price, precedence, subTypes, skippedWorkIds }) =>
   apiRequest(`${BASE}/create-type`, {
     method: 'POST',
-    body: withPrecedence({ name, price: price ?? null, ...(subTypes?.length ? { subTypes } : {}) }, precedence),
+    body: withPrecedence(withSkippedWorks({ name, price: price ?? null, ...(subTypes?.length ? { subTypes } : {}) }, skippedWorkIds), precedence),
   });
 
 /**
@@ -41,10 +52,10 @@ export const createType = ({ name, price, precedence, subTypes }) =>
  * id = new; an existing one left out is deleted). Omit it to leave the sub
  * types as they are.
  */
-export const updateType = (typeId, { name, price, precedence, subTypes }) =>
+export const updateType = (typeId, { name, price, precedence, subTypes, skippedWorkIds }) =>
   apiRequest(`${BASE}/update-type/${id(typeId)}`, {
     method: 'PUT',
-    body: withPrecedence({ name, price: price ?? null, ...(subTypes ? { subTypes } : {}) }, precedence),
+    body: withPrecedence(withSkippedWorks({ name, price: price ?? null, ...(subTypes ? { subTypes } : {}) }, skippedWorkIds), precedence),
   });
 
 /** @param {'up'|'down'} direction */

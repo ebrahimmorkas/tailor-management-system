@@ -2,7 +2,7 @@ import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { precedenceField } from './common/precedenceValidations.js';
 import { requiredPriceField, optionalPriceField } from './common/priceValidations.js';
-import { CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH } from '../../models/ClothType.js';
+import { CLOTH_TYPE_NAME_MIN_LENGTH, CLOTH_TYPE_NAME_MAX_LENGTH, SKIPPED_WORKS_MAX } from '../../models/ClothType.js';
 import { CLOTH_SUB_TYPE_NAME_MIN_LENGTH, CLOTH_SUB_TYPE_NAME_MAX_LENGTH } from '../../models/ClothSubType.js';
 
 export const CLOTH_SORT_OPTIONS = ['precedence', 'newest', 'oldest', 'nameAsc', 'nameDesc', 'recentlyUpdated'];
@@ -127,22 +127,43 @@ const editedSubTypeList = Joi.array()
     .label('Sub types')
     .messages(subTypeListMessages);
 
-// POST /create-type  { name, price?, precedence?, subTypes? }  (no precedence / past the end = last)
+// The Work Master works this cloth skips (encoded ids), each once. Whether
+// each is a live work of the vendor is checked by the service. Empty = the
+// cloth goes through every work.
+const skippedWorkList = Joi.array()
+    .items(encodedId('Skipped work').messages({
+        'string.pattern.base': 'A work picked to skip is invalid. Reload the page and pick it again.'
+    }))
+    .max(SKIPPED_WORKS_MAX)
+    .unique()
+    .label('Works not needed')
+    .messages({
+        'array.base': '{{#label}} must be a list.',
+        'array.max': `{{#label}} can have at most ${SKIPPED_WORKS_MAX} works.`,
+        'array.unique': '{{#label}} has the same work twice.',
+        'array.sparse': '{{#label}} cannot contain empty entries.'
+    });
+
+// POST /create-type  { name, price?, precedence?, subTypes?, skippedWorkIds? }
+// (no precedence / past the end = last; no skippedWorkIds = skips nothing)
 export const createClothTypeSchema = Joi.object({
     name: typeName(),
     price: typePrice(),
     precedence: precedenceField('Precedence'),
-    subTypes: newSubTypeList
+    subTypes: newSubTypeList,
+    skippedWorkIds: skippedWorkList.default([])
 });
 
-// PUT /update-type/:id  { name, price?, precedence?, subTypes? }  (the whole
-// record: no price = cleared; no precedence = keep its place; no subTypes =
-// sub types left as they are)
+// PUT /update-type/:id  { name, price?, precedence?, subTypes?, skippedWorkIds? }
+// (the whole record: no price = cleared; no precedence = keep its place; no
+// subTypes = sub types left as they are; no skippedWorkIds = skipped works
+// left as they are, [] = skips nothing)
 export const updateClothTypeSchema = Joi.object({
     name: typeName(),
     price: typePrice(),
     precedence: precedenceField('Precedence'),
-    subTypes: editedSubTypeList
+    subTypes: editedSubTypeList,
+    skippedWorkIds: skippedWorkList
 });
 
 // /:id routes (types and sub types)

@@ -55,15 +55,15 @@ const stepFailure = (result, prefix) => {
  * type cannot be added, the new type is deleted again, so nothing half-made
  * is left.
  */
-const createTypeWithSubTypes = async (vendorId, companyMasterData, { name, price, precedence, subTypes = [] }, userId, subAccess) => {
+const createTypeWithSubTypes = async (vendorId, companyMasterData, { name, price, precedence, skippedWorkIds, subTypes = [] }, userId, subAccess) => {
     try {
-        if (!subTypes.length) return await clothTypeService.createClothType(vendorId, companyMasterData, { name, price, precedence }, userId);
+        if (!subTypes.length) return await clothTypeService.createClothType(vendorId, companyMasterData, { name, price, precedence, skippedWorkIds }, userId);
 
         const refusal = accessRefusal(subAccess, ['create'])
             || limitRefusal(clothSubTypeService.resolveLimit(companyMasterData), subTypes.length);
         if (refusal) return refusal;
 
-        const created = await clothTypeService.createClothType(vendorId, companyMasterData, { name, price, precedence }, userId);
+        const created = await clothTypeService.createClothType(vendorId, companyMasterData, { name, price, precedence, skippedWorkIds }, userId);
         if (!created.isSuccess) return created;
         const typeId = String(created.meta.type._id);
 
@@ -90,9 +90,9 @@ const createTypeWithSubTypes = async (vendorId, companyMasterData, { name, price
  * ([{ id?, name, price }] in the wanted order; ids already decoded).
  * Undefined subTypes = sub types untouched.
  */
-const updateTypeWithSubTypes = async (vendorId, companyMasterData, id, { name, price, precedence, subTypes }, userId, subAccess) => {
+const updateTypeWithSubTypes = async (vendorId, companyMasterData, id, { name, price, precedence, skippedWorkIds, subTypes }, userId, subAccess) => {
     try {
-        if (subTypes === undefined) return await clothTypeService.updateClothType(vendorId, id, { name, price, precedence }, userId);
+        if (subTypes === undefined) return await clothTypeService.updateClothType(vendorId, id, { name, price, precedence, skippedWorkIds }, userId);
 
         const type = await clothTypeService.findLiveType(vendorId, id, { _id: 1, status: 1 });
         if (!type) return common.returnResult(false, 404, 'Type not found.');
@@ -133,7 +133,7 @@ const updateTypeWithSubTypes = async (vendorId, companyMasterData, id, { name, p
             }
         }
 
-        const updated = await clothTypeService.updateClothType(vendorId, id, { name, price, precedence }, userId);
+        const updated = await clothTypeService.updateClothType(vendorId, id, { name, price, precedence, skippedWorkIds }, userId);
         if (!updated.isSuccess || !needed.length) return updated;
 
         const partial = 'The type was saved, but not all sub type changes were';

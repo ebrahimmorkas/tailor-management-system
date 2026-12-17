@@ -3,6 +3,7 @@ import Badge from '../../../../components/common/Badge/Badge';
 import {
   STATUS_BADGE, PRIORITY_BADGE, statusLabel, priorityLabel, setLabel, formatDay, daysBetween, piecesText, isOpen, isOutHouse,
 } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 /**
  * One of the signed-in user's own works (My Work, Dashboard). In-house work
@@ -23,8 +24,8 @@ const MyWorkCard = ({ assignment: a, today, busy, onStart, onComplete, onDetails
     <li className={`rounded-xl border bg-white p-4 shadow-sm ${a.isOverdue ? 'border-red-200' : 'border-gray-200'}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-base font-semibold text-gray-900">{a.workName}</p>
-          <p className="text-sm text-gray-600">Order <span className="font-mono">{a.orderNumber}</span>{a.customerName ? ` · ${a.customerName}` : ''}</p>
+          <OrderCustomerLabel layout="stacked" size="md" as="p" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
+          <p className="text-sm font-medium text-gray-700">{a.workName}</p>
         </div>
         <div className="flex flex-wrap gap-1">
           <Badge variant={STATUS_BADGE[a.workStatus]} dot>{statusLabel(a)}</Badge>

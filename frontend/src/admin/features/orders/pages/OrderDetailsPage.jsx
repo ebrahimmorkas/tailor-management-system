@@ -17,6 +17,7 @@ import { stageOf } from '../../workAssignment/constants/workAssignment';
 import { formatZonedDate, formatZonedDateTime } from '../../../../utils/zonedDate';
 import { formatPrice } from '../../../../utils/price';
 import { formatNumber } from '../../../../utils/number';
+import OrderCustomerLabel, { orderCustomerText } from '../../../../components/common/OrderCustomerLabel';
 
 const amountText = (value) => formatPrice(value) || '0';
 const priceText = (value) => (value === null || value === undefined ? 'No price' : amountText(value));
@@ -209,7 +210,7 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
     <Breadcrumbs
       items={[
         { label: 'Orders', onClick: () => navigate(basePath) },
-        { label: order?.orderNumber || 'Order' },
+        { label: order ? orderCustomerText({ name: order.customer?.name, orderNumber: order.orderNumber }) : 'Order' },
       ]}
     />
   );
@@ -245,7 +246,7 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
   const canChangeStatus = canWrite && access.can('changeStatus');
   const canDelete = canWrite && access.can('delete');
   const busy = actions.busyId === order._id;
-  const row = { _id: orderId, orderNumber: order.orderNumber, hasStockCuts: order.hasStockCuts };
+  const row = { _id: orderId, orderNumber: order.orderNumber, customer: order.customer, hasStockCuts: order.hasStockCuts };
   const { customer } = order;
 
   return (
@@ -254,12 +255,19 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-gray-900">
-            Order <span className="font-mono">{order.orderNumber}</span>
+          <OrderCustomerLabel
+            as="h1"
+            layout="stacked"
+            size="lg"
+            name={order.customer?.name}
+            phone={order.customer?.phoneNumber}
+            orderNumber={order.orderNumber}
+          />
+          <div className="mt-1 flex flex-wrap items-center gap-2">
             <Badge variant={order.status === 'A' ? 'green' : 'gray'} dot>{order.status === 'A' ? 'Active' : 'Inactive'}</Badge>
             <Badge variant={stageOf(order.workStage).badge}>{stageOf(order.workStage).label}</Badge>
-          </h1>
-          <p className="text-sm text-gray-500">Taken on {formatZonedDateTime(order.orderDate)}</p>
+          </div>
+          <p className="mt-1 text-sm text-gray-500">Taken on {formatZonedDateTime(order.orderDate)}</p>
         </div>
         {(canSeeWork || canEdit || canChangeStatus || canDelete) && (
           <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:justify-end">

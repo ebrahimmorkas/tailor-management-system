@@ -61,7 +61,7 @@ const FabricLineRow = ({
   const set = (patch) => onChange(line.id, patch);
 
   return (
-    <li className={`rounded-lg border p-3 ${PART_COLORS.fabric.line}`}>
+    <li id={idPrefix} className={`rounded-lg border p-3 ${PART_COLORS.fabric.line}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className={`text-xs font-semibold uppercase tracking-wide ${PART_COLORS.fabric.lineLabel}`}>Fabric {index + 1}</span>
@@ -236,7 +236,7 @@ const SetFabrics = ({ lines, quantity, errors, fabricCatalog, limits, onChange, 
   );
 
   return (
-    <div className={`rounded-lg border border-dashed p-3 ${PART_COLORS.fabric.panel}`}>
+    <div id={idPrefix} className={`rounded-lg border border-dashed p-3 ${PART_COLORS.fabric.panel}`}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className={`text-sm font-semibold ${PART_COLORS.fabric.title}`}>
           Fabric

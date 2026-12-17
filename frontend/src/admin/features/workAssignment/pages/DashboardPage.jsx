@@ -16,6 +16,7 @@ import MyDashboard from '../components/MyDashboard';
 import {
   setLabel, formatDay, daysBetween, piecesText, isOutHouse,
 } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const ADMIN = '/admin';
 
@@ -67,8 +68,9 @@ const WorkerWork = ({ workerId, reloadKey, canEdit, onMarkDone, onOpenOrder, onL
         return (
           <li key={a._id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 pl-8">
             <button type="button" onClick={() => onOpenOrder(a.orderId)} className="min-w-0 text-left hover:underline focus:outline-none focus:underline">
-              <span className="block text-sm text-gray-900">
-                <span className="font-medium">{a.workName}</span> · {piecesText(left)} · Order <span className="font-mono">{a.orderNumber}</span>
+              <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
+              <span className="block text-sm text-gray-700">
+                <span className="font-medium">{a.workName}</span> · {piecesText(left)}
               </span>
               <span className={`block text-xs ${a.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
                 {setLabel(a, true)}
@@ -99,9 +101,7 @@ const DueOrderRow = ({ order, today, onOpen }) => {
       <button type="button" onClick={() => onOpen(order._id)} className="block w-full px-4 py-3 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
         <div className="flex items-start justify-between gap-3">
           <span className="min-w-0">
-            <span className="block text-sm text-gray-900">
-              <span className="font-mono font-medium">{order.orderNumber}</span>{order.customerName ? ` · ${order.customerName}` : ''}
-            </span>
+            <OrderCustomerLabel layout="stacked" name={order.customerName} phone={order.customerPhone} orderNumber={order.orderNumber} />
             <span className={`block text-xs ${tone}`}>Deliver {when} · {formatDay(order.deliveryDate)}</span>
           </span>
           {ready && <Badge size="sm" variant="green">Ready</Badge>}

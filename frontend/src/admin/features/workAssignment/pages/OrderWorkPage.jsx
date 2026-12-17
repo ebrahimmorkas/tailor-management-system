@@ -18,6 +18,7 @@ import useAssignmentActions from '../hooks/useAssignmentActions';
 import {
   STATUS_BADGE, PRIORITY_BADGE, statusLabel, priorityLabel, stageOf, setLabel, formatDay, piecesText, isOutHouse, isOpen, lineKeyOf, daysBetween,
 } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const NO_FLOW = '__none__';
 
@@ -387,12 +388,15 @@ const OrderWorkPage = ({ orderId, basePath }) => {
           <button type="button" onClick={() => navigate(`${basePath}/${encodeURIComponent(orderId)}`)} className="text-sm text-blue-600 hover:underline">
             ← Order details
           </button>
-          <h1 className="text-xl font-semibold text-gray-900">
-            Work · Order <span className="font-mono">{order.orderNumber}</span>
-          </h1>
-          <p className="text-sm text-gray-500">
-            {[order.customer.name, order.customer.phoneNumber, `Ordered ${formatDay(order.orderDate)}`].filter(Boolean).join(' · ')}
-          </p>
+          <OrderCustomerLabel
+            as="h1"
+            layout="stacked"
+            size="lg"
+            name={order.customer.name}
+            phone={order.customer.phoneNumber}
+            orderNumber={order.orderNumber}
+          />
+          <p className="text-sm text-gray-500">Work · Ordered {formatDay(order.orderDate)}</p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <Badge variant={stage.badge} dot>{stage.label}</Badge>
             {order.deliveryDate && !deliveredAll && (

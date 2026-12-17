@@ -87,6 +87,7 @@ const workAssignmentSchema = new mongoose.Schema({
     orderId: { type: mongoose.Types.ObjectId, ref: 'Order', required: true },
     orderNumber: { type: String, required: true, maxlength: ORDER_NUMBER_MAX_LENGTH },
     customerName: { type: String, default: null },
+    customerPhone: { type: String, default: null },
     clothTypeId: { type: mongoose.Types.ObjectId, ref: 'ClothType', required: true },
     clothTypeName: { type: String, required: true },
     // null = the cloth's own block (no sub types).

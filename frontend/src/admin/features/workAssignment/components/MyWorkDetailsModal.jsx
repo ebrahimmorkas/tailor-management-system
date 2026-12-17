@@ -8,6 +8,7 @@ import ImageGalleryModal from '../../../../components/common/ImageGalleryModal';
 import { nameWithType } from '../../embroideryMaster/constants/embroideryType';
 import * as api from '../api/workAssignmentApi';
 import { setLabel, formatDay, piecesText, isOutHouse } from '../constants/workAssignment';
+import OrderCustomerLabel, { orderCustomerText } from '../../../../components/common/OrderCustomerLabel';
 
 const Section = ({ title, children }) => (
   <section>
@@ -79,7 +80,7 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
 
   return (
     <>
-      <Modal isOpen onClose={onClose} title={a ? `${a.workName} · Order ${a.orderNumber}` : 'Work details'} size="xl">
+      <Modal isOpen onClose={onClose} title={a ? `${a.workName} · ${orderCustomerText({ name: a.customerName, orderNumber: a.orderNumber })}` : 'Work details'} size="xl">
         {state.status === 'loading' && <div className="flex justify-center py-12"><Spinner size="lg" /></div>}
         {state.status === 'error' && (
           <EmptyState
@@ -92,8 +93,8 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
         {a && (
           <div className="space-y-5">
             <div>
-              <p className="text-base font-medium text-gray-900">{setLabel(a)}</p>
-              {a.customerName && <p className="text-sm text-gray-500">{a.customerName}</p>}
+              <OrderCustomerLabel layout="stacked" size="md" as="p" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
+              <p className="text-sm font-medium text-gray-700">{setLabel(a)}</p>
             </div>
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               {facts.map(([label, value]) => (
@@ -113,21 +114,7 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
             {!set && <p className="rounded-lg bg-gray-50 px-3 py-3 text-sm text-gray-600">The order no longer has this measurement. Please ask the shop.</p>}
             {set && (
               <>
-                <Section title="Measurements">
-                  {set.measurements.length === 0 ? <p className="text-sm text-gray-500">No measurements on the order.</p> : (
-                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {set.measurements.map((m, index) => (
-                        <div key={`${m.name}-${index}`} className="rounded-lg border border-gray-200 px-3 py-2">
-                          <dt className="break-words text-xs text-gray-500">{withCode(m.name, m.code)}</dt>
-                          <dd className="break-words text-lg font-semibold text-gray-900">{m.value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  )}
-                </Section>
-                {set.description && <Section title="Note"><p className="whitespace-pre-line break-words text-sm text-gray-700">{set.description}</p></Section>}
-                {set.embroideries.length > 0 && <Section title="Embroidery"><DesignList designs={set.embroideries} onPreview={setPreview} /></Section>}
-                {set.makkhis.length > 0 && <Section title="Makkhi"><DesignList designs={set.makkhis} onPreview={setPreview} /></Section>}
+                {/* Fabric first: the worker picks up the cloth before measuring. */}
                 {set.fabrics.length > 0 && (
                   <Section title="Fabric">
                     <ul className="space-y-1 text-sm text-gray-700">
@@ -144,6 +131,21 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
                     </ul>
                   </Section>
                 )}
+                <Section title="Measurements">
+                  {set.measurements.length === 0 ? <p className="text-sm text-gray-500">No measurements on the order.</p> : (
+                    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {set.measurements.map((m, index) => (
+                        <div key={`${m.name}-${index}`} className="rounded-lg border border-gray-200 px-3 py-2">
+                          <dt className="break-words text-xs text-gray-500">{withCode(m.name, m.code)}</dt>
+                          <dd className="break-words text-lg font-semibold text-gray-900">{m.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </Section>
+                {set.description && <Section title="Note"><p className="whitespace-pre-line break-words text-sm text-gray-700">{set.description}</p></Section>}
+                {set.embroideries.length > 0 && <Section title="Embroidery"><DesignList designs={set.embroideries} onPreview={setPreview} /></Section>}
+                {set.makkhis.length > 0 && <Section title="Makkhi"><DesignList designs={set.makkhis} onPreview={setPreview} /></Section>}
               </>
             )}
 

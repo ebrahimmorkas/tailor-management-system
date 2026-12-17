@@ -57,6 +57,8 @@ const formatType = (type) => {
             name: type.name,
             // null = no price set (its sub types carry the prices).
             price: type.price ?? null,
+            // Works this cloth never goes through.
+            skippedWorkIds: (type.skippedWorkIds || []).map((workId) => common.encodeId(workId)),
             precedence: type.precedence,
             status: type.status,
             createdAt: type.createdAt,
@@ -68,6 +70,25 @@ const formatType = (type) => {
         throw err;
     }
 };
+
+// Encoded skipped work ids -> raw ids. undefined stays undefined (left as it
+// is); null when any id cannot be decoded.
+const decodeSkippedWorks = (encodedIds) => {
+    try {
+        if (encodedIds === undefined) return undefined;
+        const ids = [];
+        for (const encoded of encodedIds) {
+            const workId = common.tryDecodeId(encoded);
+            if (!workId) return null;
+            ids.push(workId);
+        }
+        return ids;
+    } catch (err) {
+        throw err;
+    }
+};
+
+const INVALID_SKIPPED_WORK = 'A work picked as "not needed" is invalid. Reload the page and pick again.';
 
 const getTypes = async (req, res) => {
     try {
@@ -102,6 +123,21 @@ const getTypeUsage = async (req, res) => {
     }
 };
 
+// The vendor's works for the "works not needed" choice on the type form.
+const getWorkOptions = async (req, res) => {
+    try {
+        const result = await clothTypeService.fetchWorkOptions(req.vendorId);
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            works: result.meta.works.map((work) => ({ _id: common.encodeId(work._id), name: work.name, status: work.status }))
+        });
+    } catch (error) {
+        logger.logException('clothTypeController: getWorkOptions - Exception while fetching work options', { error });
+    }
+};
+
 const getTypeById = async (req, res) => {
     try {
         const id = common.tryDecodeId(req.params.id);
@@ -120,8 +156,14 @@ const getTypeById = async (req, res) => {
 
 const createType = async (req, res) => {
     try {
+        const skippedWorkIds = decodeSkippedWorks(req.body.skippedWorkIds);
+        if (skippedWorkIds === null) {
+            return common.sendError(res, 400, INVALID_SKIPPED_WORK);
+        }
         const subAccess = req.body.subTypes?.length ? await buildSubTypeAccess(req) : null;
-        const result = await typeWithSubTypesService.createTypeWithSubTypes(req.vendorId, req.companyMasterData, req.body, req.user._id, subAccess);
+        const result = await typeWithSubTypesService.createTypeWithSubTypes(
+            req.vendorId, req.companyMasterData, { ...req.body, skippedWorkIds }, req.user._id, subAccess
+        );
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -137,7 +179,11 @@ const updateType = async (req, res) => {
         if (!id) {
             return common.sendError(res, 400, 'Invalid type id.');
         }
-        let body = req.body;
+        const skippedWorkIds = decodeSkippedWorks(req.body.skippedWorkIds);
+        if (skippedWorkIds === null) {
+            return common.sendError(res, 400, INVALID_SKIPPED_WORK);
+        }
+        let body = { ...req.body, skippedWorkIds };
         let subAccess = null;
         if (Array.isArray(req.body.subTypes)) {
             const subTypes = [];
@@ -150,7 +196,7 @@ const updateType = async (req, res) => {
                     ? { id: subTypeId, name: entry.name, price: entry.price }
                     : { name: entry.name, price: entry.price });
             }
-            body = { ...req.body, subTypes };
+            body = { ...body, subTypes };
             subAccess = await buildSubTypeAccess(req);
         }
         const result = await typeWithSubTypesService.updateTypeWithSubTypes(req.vendorId, req.companyMasterData, id, body, req.user._id, subAccess);
@@ -217,6 +263,7 @@ const deleteType = async (req, res) => {
 export default {
     getTypes,
     getTypeUsage,
+    getWorkOptions,
     getTypeById,
     createType,
     updateType,

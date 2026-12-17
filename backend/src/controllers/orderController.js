@@ -40,6 +40,8 @@ const formatDesign = (design) => {
             _id: common.encodeId(design._id),
             name: design.name,
             code: design.code,
+            // Embroidery only: 'HAND' | 'MACHINE' (null = not set).
+            embroideryType: design.embroideryType ?? null,
             description: design.description || '',
             price: design.price ?? null,
             // In the vendor's order - the first is the main image.
@@ -288,9 +290,24 @@ const formatOrderRow = (order) => {
     }
 };
 
+// balance = what is left to pay (worked out in cents, so it never drifts).
+const formatPayment = (order) => {
+    try {
+        const advance = order.payment?.advance ?? null;
+        return {
+            advance,
+            advanceMethod: order.payment?.advanceMethod ?? null,
+            balance: (Math.round(order.totalAmount * 100) - Math.round((advance ?? 0) * 100)) / 100,
+            balanceMethod: order.payment?.balanceMethod ?? null
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
 const formatTagForView = (tag) => {
     try {
-        return { name: tag.name, code: tag.code, price: tag.price ?? null, pieces: tag.pieces, amount: tag.amount };
+        return { name: tag.name, code: tag.code, embroideryType: tag.embroideryType ?? null, price: tag.price ?? null, pieces: tag.pieces, amount: tag.amount };
     } catch (err) {
         throw err;
     }
@@ -302,6 +319,7 @@ const formatOrderForView = (order) => {
     try {
         return {
             ...formatOrderRow(order),
+            payment: formatPayment(order),
             items: order.items.map((item) => ({
                 clothTypeName: item.clothTypeName,
                 includeEmbroidery: item.includeEmbroidery,
@@ -332,6 +350,7 @@ const formatOrderForView = (order) => {
                             pieces: line.pieces,
                             metersPerPiece: line.metersPerPiece ?? null,
                             totalMeters: line.totalMeters ?? null,
+                            metersBrought: line.metersBrought ?? null,
                             amount: line.amount,
                             rolls: line.rolls.map((cut) => ({ rollNumber: cut.rollNumber, rollSize: cut.rollSize, meters: cut.meters }))
                         }))
@@ -361,6 +380,7 @@ const formatOrderForEdit = (order) => {
             orderDate: order.orderDate,
             deliveryDate: order.deliveryDate ?? null,
             status: order.status,
+            payment: formatPayment(order),
             customer: order.customerId ? { _id: common.encodeId(order.customerId), ...formatCustomerSnapshot(order.customer) } : null,
             items: order.items.map((item) => ({
                 clothTypeId: common.encodeId(item.clothTypeId),
@@ -382,6 +402,7 @@ const formatOrderForEdit = (order) => {
                             fabricId: line.fabricId ? common.encodeId(line.fabricId) : null,
                             pieces: line.pieces,
                             metersPerPiece: line.metersPerPiece ?? null,
+                            metersBrought: line.metersBrought ?? null,
                             rolls: line.rolls.map((cut) => ({
                                 rollId: common.encodeId(cut.rollId), rollNumber: cut.rollNumber, rollSize: cut.rollSize, meters: cut.meters
                             }))

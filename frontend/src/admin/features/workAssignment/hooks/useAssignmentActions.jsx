@@ -15,7 +15,7 @@ import {
  * @param {Object} opts
  * @param {(permission: string) => boolean} opts.can - WORK_ASSIGNMENT permissions
  * @param {string} opts.today - 'YYYY-MM-DD'
- * @param {Object} opts.limits - { noteMaxLength, instructionsMaxLength }
+ * @param {Object} opts.limits - { noteMaxLength }
  * @param {Function} opts.onChanged - reload after any change
  * @param {Function} [opts.onMessage] - (message) => void, e.g. toast.success
  */

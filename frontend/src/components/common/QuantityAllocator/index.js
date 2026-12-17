@@ -1,2 +1,2 @@
 export { default } from './QuantityAllocator';
-export { allocatedRows, allocationErrors, splitEvenly, allocatedTotal } from './allocation';
+export { allocatedRows, allocationErrors, allocatedTotal } from './allocation';

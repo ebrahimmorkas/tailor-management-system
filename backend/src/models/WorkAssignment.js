@@ -112,6 +112,7 @@ const workAssignmentSchema = new mongoose.Schema({
     // Planned start and the day it must be done by (both optional).
     startDate: { type: Date, default: null },
     endDate: { type: Date, default: null },
+    // Only on work given before instructions were taken off the screens.
     instructions: { type: String, maxlength: ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH, default: null },
 
     // --- Progress --------------------------------------------------------------

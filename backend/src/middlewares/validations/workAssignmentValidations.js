@@ -7,7 +7,6 @@ import {
     WORK_STATUS_VALUES,
     WORK_PRIORITY_VALUES,
     DEFAULT_WORK_PRIORITY,
-    ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH,
     ASSIGNMENT_NOTE_MAX_LENGTH
 } from '../../models/WorkAssignment.js';
 import { WORK_LOCATION_VALUES } from '../../models/WorkMaster.js';
@@ -27,7 +26,6 @@ const PAGE_MAX = 100000;
 
 // What the screens show for each limit (one source of truth).
 export const WORK_ASSIGNMENT_LIMITS = Object.freeze({
-    instructionsMaxLength: ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH,
     noteMaxLength: ASSIGNMENT_NOTE_MAX_LENGTH,
     deliveryNoteMaxLength: DELIVERY_NOTE_MAX_LENGTH,
     piecesMax: ORDER_LIMITS.quantityMax
@@ -49,29 +47,6 @@ const optionalText = (label, maxLength) => Joi.string()
         'string.base': '{{#label}} must be text.',
         'string.max': `{{#label}} must be at most ${maxLength} characters long.`,
         'text.max': `{{#label}} must be at most ${maxLength} characters long.`
-    });
-
-// Instructions keep their line breaks (only markup / invisible characters go).
-const instructions = Joi.string()
-    .max(RAW_TEXT_MAX_LENGTH)
-    .allow('', null)
-    .custom((value, helpers) => {
-        const clean = value
-            .split('\n')
-            .map((line) => sanitizeText(line))
-            .join('\n')
-            .replace(/\n{3,}/g, '\n\n')
-            .trim();
-        if (clean.length > ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH) return helpers.error('text.max');
-        return clean || null;
-    })
-    .empty(['', null])
-    .default(null)
-    .label('Instructions')
-    .messages({
-        'string.base': '{{#label}} must be text.',
-        'string.max': `{{#label}} must be at most ${ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH} characters long.`,
-        'text.max': `{{#label}} must be at most ${ASSIGNMENT_INSTRUCTIONS_MAX_LENGTH} characters long.`
     });
 
 const pieces = (label = 'Pieces') => Joi.number()
@@ -143,21 +118,22 @@ const DATES_ORDER_MESSAGE = { 'dates.order': 'End date cannot be before the star
 const planningKeys = {
     priority,
     startDate: optionalDay('Start date'),
-    endDate: optionalDay('End date'),
-    instructions
+    endDate: optionalDay('End date')
 };
 
-// One worker's share in a give-work request: the worker and their pieces
-// of each measurement.
+// One worker's share in a give-work request: the worker, their pieces of
+// each measurement, and their own priority and dates. The pieces are with
+// the worker from givenDate (default today).
 const share = Joi.object({
     workerId: encodedId('Worker').required(),
-    lines: lines('Measurements', ASSIGN_LINES_MAX)
-});
+    lines: lines('Measurements', ASSIGN_LINES_MAX),
+    ...planningKeys,
+    givenDate: optionalDay('Given date')
+}).custom(endNotBeforeStart).messages(DATES_ORDER_MESSAGE);
 
 // POST /assign-work/:orderId - one work, its pieces split between one or
-// more workers in one go. The pieces are with the workers from givenDate
-// (default today). The flow only suggests the order: nothing is refused for
-// coming early.
+// more workers in one go. The flow only suggests the order: nothing is
+// refused for coming early.
 export const assignWorkSchema = Joi.object({
     workId: encodedId('Work').required(),
     shares: Joi.array()
@@ -173,10 +149,8 @@ export const assignWorkSchema = Joi.object({
             'array.max': `At most ${ASSIGN_WORKERS_MAX} workers at once.`,
             'array.unique': 'The same worker is picked twice.',
             'any.required': 'Pick at least one worker.'
-        }),
-    ...planningKeys,
-    givenDate: optionalDay('Given date')
-}).custom(endNotBeforeStart).messages(DATES_ORDER_MESSAGE);
+        })
+});
 
 // PATCH /set-item-flow/:orderId - flowId null = no flow.
 export const setItemFlowSchema = Joi.object({

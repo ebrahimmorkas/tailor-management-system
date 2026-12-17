@@ -2,14 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import Modal from '../../../../components/common/Modal/Modal';
 import Button from '../../../../components/common/Buttons/Button';
 import Dropdown from '../../../../components/common/DropDown/Dropdown';
-import DatePicker from '../../../../components/common/DatePicker/DatePicker';
-import TextArea from '../../../../components/common/TextArea/TextArea';
-import SegmentedControl from '../../../../components/common/SegmentedControl/SegmentedControl';
 import QuantityAllocator, { allocatedRows, allocationErrors, allocatedTotal } from '../../../../components/common/QuantityAllocator';
 import { useErrorToast } from '../../../../components/common/Toast';
 import { workLocationLabel, WORK_LOCATIONS } from '../../workMaster/constants/workLocation';
 import * as api from '../api/workAssignmentApi';
-import { PRIORITIES, DEFAULT_PRIORITY, setLabel, dayOf, dateOf, piecesText } from '../constants/workAssignment';
+import WorkPlanFields from './WorkPlanFields';
+import { DEFAULT_PRIORITY, setLabel, piecesText } from '../constants/workAssignment';
 
 // What a set has for one work: { held, completed, open }.
 export const countsFor = (set, workId) => set.works.find((w) => w.workId === workId) || { held: 0, completed: 0, open: 0 };
@@ -26,10 +24,10 @@ const earlierStepsNote = (item, set, workId) => {
 
 /**
  * Give one work of one measurement to one or more workers - the simple way:
- * tick the workers, the pieces left are shared out evenly (change them if
- * needed), optionally a due date, Save. Priority, start date, the given
- * date and instructions sit under "More options". The pieces are with the
- * workers from the moment it is saved.
+ * tick the workers and say how many pieces each takes (a ticked worker
+ * starts with the pieces still left; numbers already entered never change by
+ * themselves). Every worker has their own due date, start date, given date
+ * and priority. The pieces are with the workers from the moment it is saved.
  *
  * @param {Object} props.data - getOrderWork result (works, limits, today, order)
  * @param {Object} props.item - the cloth ({ clothTypeName, flow })
@@ -44,12 +42,8 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
   const [workId, setWorkId] = useState(fixedWorkId);
   const [workers, setWorkers] = useState({ status: 'idle', list: [], error: '' });
   const [split, setSplit] = useState({});
-  const [endDate, setEndDate] = useState(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [priority, setPriority] = useState(DEFAULT_PRIORITY);
-  const [startDate, setStartDate] = useState(null);
-  const [givenDate, setGivenDate] = useState(data.today);
-  const [instructions, setInstructions] = useState('');
+  // workerId -> what was changed from the defaults (planOf).
+  const [plans, setPlans] = useState({});
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
 
@@ -62,6 +56,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     const controller = new AbortController();
     setWorkers({ status: 'loading', list: [], error: '' });
     setSplit({});
+    setPlans({});
     api.getWorkers(workId, controller.signal)
       .then((result) => {
         const list = result.workers || [];
@@ -77,6 +72,14 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     // `left` only matters for the first fill; it changes with the work.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workId]);
+
+  const planOf = (workerId) => ({
+    priority: DEFAULT_PRIORITY, startDate: null, endDate: null, givenDate: data.today, ...plans[workerId],
+  });
+  const changePlan = (workerId, patch) => {
+    setPlans((prev) => ({ ...prev, [workerId]: { ...prev[workerId], ...patch } }));
+    if (errors.plans?.[workerId]) setErrors((prev) => ({ ...prev, plans: { ...prev.plans, [workerId]: undefined } }));
+  };
 
   const workerItems = workers.list.map((w) => ({
     key: w._id,
@@ -99,11 +102,15 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     if (Object.keys(rowErrors).length) found.rows = rowErrors;
     else if (allocatedRows(split).length === 0) found.split = 'Tick at least one worker.';
     else if (given > left) found.split = `Only ${piecesText(left)} left to give - you entered ${given}.`;
-    const start = dayOf(startDate);
-    const end = dayOf(endDate);
-    if (start && end && end < start) found.endDate = 'Due date cannot be before the start date.';
-    if (givenDate && dayOf(givenDate) > data.today) found.givenDate = 'The given date cannot be in the future.';
-    if (instructions.length > data.limits.instructionsMaxLength) found.instructions = `At most ${data.limits.instructionsMaxLength} characters.`;
+    const planErrors = {};
+    allocatedRows(split).forEach(({ key }) => {
+      const { startDate, endDate, givenDate } = planOf(key);
+      const problems = {};
+      if (startDate && endDate && endDate < startDate) problems.endDate = 'Due date cannot be before the start date.';
+      if (givenDate > data.today) problems.givenDate = 'The given date cannot be in the future.';
+      if (Object.keys(problems).length) planErrors[key] = problems;
+    });
+    if (Object.keys(planErrors).length) found.plans = planErrors;
     return found;
   };
 
@@ -119,12 +126,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     try {
       const result = await api.assignWork(data.order._id, {
         workId,
-        shares: allocatedRows(split).map(({ key, quantity }) => ({ workerId: key, lines: [{ ...line, pieces: quantity }] })),
-        priority,
-        startDate: dayOf(startDate),
-        endDate: dayOf(endDate),
-        instructions,
-        givenDate: dayOf(givenDate),
+        shares: allocatedRows(split).map(({ key, quantity }) => ({ workerId: key, lines: [{ ...line, pieces: quantity }], ...planOf(key) })),
       });
       onAssigned(result?.message || 'Work given.');
     } catch (err) {
@@ -142,7 +144,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
       isOpen
       onClose={saving ? undefined : onClose}
       title={title}
-      size="lg"
+      size="xl"
       footer={(
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
@@ -184,7 +186,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
             id="give-workers"
             label={isOut ? 'Who takes it out?' : 'Who does it?'}
             helperText={workers.status === 'ready' && workers.list.length > 1
-              ? 'Tick one or more. The pieces are shared out evenly - change the numbers if you like.'
+              ? 'Tick one or more, then enter how many pieces each one takes.'
               : ''}
             items={workerItems}
             value={split}
@@ -196,6 +198,16 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
             emptyText={workers.status === 'loading'
               ? 'Loading workers…'
               : `Nobody does ${work.name} yet. Give this work to a user in Users first.`}
+            renderDetails={(worker) => (
+              <WorkPlanFields
+                value={planOf(worker.key)}
+                errors={errors.plans?.[worker.key]}
+                given={{ label: isOut ? 'Given out on' : 'Given on', min: data.order.orderDate, max: data.today }}
+                minEndDay={data.today}
+                disabled={saving}
+                onChange={(patch) => changePlan(worker.key, patch)}
+              />
+            )}
             onChange={(next) => {
               setSplit(next);
               if (errors.rows || errors.split) setErrors((prev) => ({ ...prev, rows: undefined, split: '' }));
@@ -205,69 +217,6 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
 
         {note && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{note}</p>}
 
-        {work && (
-          <DatePicker
-            label="Due date (optional)"
-            value={endDate || undefined}
-            minDate={startDate || dateOf(data.today)}
-            clearable
-            error={errors.endDate}
-            helperText="Shown as late after this day."
-            onChange={(date) => {
-              setEndDate(date);
-              setErrors((prev) => ({ ...prev, endDate: '' }));
-            }}
-          />
-        )}
-
-        {work && (
-          <div>
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              aria-expanded={moreOpen}
-              className="text-sm font-medium text-blue-600 hover:underline focus:outline-none focus:underline"
-            >
-              {moreOpen ? '− Fewer options' : '+ More options'}
-            </button>
-            {moreOpen && (
-              <div className="mt-3 space-y-4 rounded-lg border border-gray-200 p-3">
-                <div>
-                  <p className="mb-1 text-sm font-medium text-gray-700">Priority</p>
-                  <SegmentedControl ariaLabel="Priority" size="md" options={PRIORITIES} value={priority} onChange={setPriority} />
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <DatePicker
-                    label={isOut ? 'Given out on' : 'Given on'}
-                    value={givenDate || undefined}
-                    maxDate={dateOf(data.today)}
-                    minDate={dateOf(data.order.orderDate)}
-                    error={errors.givenDate}
-                    onChange={(date) => setGivenDate(date || data.today)}
-                  />
-                  <DatePicker
-                    label="Start date (optional)"
-                    value={startDate || undefined}
-                    maxDate={endDate || undefined}
-                    clearable
-                    onChange={setStartDate}
-                  />
-                </div>
-                <TextArea
-                  label="Instructions (optional)"
-                  id="give-instructions"
-                  value={instructions}
-                  rows={2}
-                  maxLength={data.limits.instructionsMaxLength}
-                  showCharCount
-                  placeholder="e.g. Double stitching on the collar"
-                  onChange={(e) => setInstructions(e.target.value)}
-                />
-                {errors.instructions && <p className="-mt-3 text-sm text-red-600">{errors.instructions}</p>}
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </Modal>
   );

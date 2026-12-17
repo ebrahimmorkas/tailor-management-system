@@ -1,10 +1,10 @@
-import EmbroideryMaster, { DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from '../models/EmbroideryMaster.js';
+import EmbroideryMaster, { EMBROIDERY_TYPES, DEFAULT_EMBROIDERY_ALLOWED, DEFAULT_EMBROIDERY_IMAGES_ALLOWED } from '../models/EmbroideryMaster.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
 import recordImagesService from './common/recordImagesService.js';
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { name: 1, code: 1, description: 1, price: 1, precedence: 1, images: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { name: 1, embroideryType: 1, code: 1, description: 1, price: 1, precedence: 1, images: 1, status: 1, createdAt: 1, updatedAt: 1 };
 
 // Where this module's images go and which CompanyMaster fields limit them
 // (services/common/recordImagesService.js).
@@ -60,9 +60,10 @@ const lockOf = (vendorId) => {
     }
 };
 
-const duplicateNameMessage = (name) => {
+// The same name may exist once as hand and once as machine embroidery.
+const duplicateNameMessage = (name, embroideryType) => {
     try {
-        return `An embroidery named "${name}" already exists.`;
+        return `A ${embroideryType === EMBROIDERY_TYPES.HAND ? 'hand' : 'machine'} embroidery named "${name}" already exists.`;
     } catch (err) {
         throw err;
     }
@@ -78,26 +79,26 @@ const duplicateCodeMessage = (code) => {
 
 // The 409 for a duplicate-key error from the unique indexes (a race the
 // exists() checks could not see), or null for any other error.
-const duplicateKeyResult = (error, name, code) => {
+const duplicateKeyResult = (error, name, embroideryType, code) => {
     try {
         if (error?.code !== 11000) return null;
-        const message = error.keyPattern?.codeKey ? duplicateCodeMessage(code) : duplicateNameMessage(name);
+        const message = error.keyPattern?.codeKey ? duplicateCodeMessage(code) : duplicateNameMessage(name, embroideryType);
         return common.returnResult(false, 409, message);
     } catch (err) {
         throw err;
     }
 };
 
-// Name and code must both be free among this vendor's live records
+// Name (within its type) and code must both be free among this vendor's live records
 // (excludeId = the record being edited). Returns the 409 result, or null.
-const findDuplicate = async (vendorId, nameKey, codeKey, name, code, excludeId = null) => {
+const findDuplicate = async (vendorId, { nameKey, name, embroideryType, code }, excludeId = null) => {
     try {
         const others = excludeId ? { _id: { $ne: excludeId } } : {};
         const [nameTaken, codeTaken] = await Promise.all([
-            EmbroideryMaster.exists({ vendorId, nameKey, ...others }),
-            EmbroideryMaster.exists({ vendorId, codeKey, ...others })
+            EmbroideryMaster.exists({ vendorId, nameKey, embroideryType, ...others }),
+            EmbroideryMaster.exists({ vendorId, codeKey: code, ...others })
         ]);
-        if (nameTaken) return common.returnResult(false, 409, duplicateNameMessage(name));
+        if (nameTaken) return common.returnResult(false, 409, duplicateNameMessage(name, embroideryType));
         if (codeTaken) return common.returnResult(false, 409, duplicateCodeMessage(code));
         return null;
     } catch (err) {
@@ -148,7 +149,7 @@ const fetchUsage = async (vendorId, companyMasterData) => {
 /**
  * @param {Object} query - validated listEmbroideriesQuerySchema
  */
-const fetchEmbroideries = async (vendorId, companyMasterData, { page, limit, search, status, sortBy, fromDate, toDate }) => {
+const fetchEmbroideries = async (vendorId, companyMasterData, { page, limit, search, status, embroideryType, sortBy, fromDate, toDate }) => {
     try {
         const filter = {};
         if (search) {
@@ -159,6 +160,7 @@ const fetchEmbroideries = async (vendorId, companyMasterData, { page, limit, sea
                 { codeKey: { $regex: pattern.toUpperCase() } }
             ];
         }
+        if (embroideryType && embroideryType !== 'all') filter.embroideryType = embroideryType;
         if (fromDate || toDate) {
             filter.createdAt = {};
             if (fromDate) filter.createdAt.$gte = fromDate;
@@ -222,7 +224,7 @@ const fetchEmbroideryById = async (vendorId, id) => {
  * BEFORE the lock (uploads are slow); if the record is then not created, they
  * are discarded.
  */
-const createEmbroidery = async (vendorId, companyMasterData, { name, code, price, description, precedence }, userId, { files, imageOrder, websiteMasterData } = {}) => {
+const createEmbroidery = async (vendorId, companyMasterData, { name, embroideryType, code, price, description, precedence }, userId, { files, imageOrder, websiteMasterData } = {}) => {
     try {
         const limit = resolveLimit(companyMasterData);
         const scope = scopeOf(vendorId);
@@ -230,7 +232,7 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, price
 
         // Cheap checks first, so no file is uploaded for a create that would
         // be refused anyway (both are checked again under the lock).
-        const early = await findDuplicate(vendorId, nameKey, code, name, code);
+        const early = await findDuplicate(vendorId, { nameKey, name, embroideryType, code });
         if (early) return early;
         if (limit !== null && await precedenceService.countLive(EmbroideryMaster, scope) >= limit) {
             return limitReachedResult(limit);
@@ -248,7 +250,7 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, price
                 if (!finalImages.isSuccess) return finalImages;
                 const { images } = finalImages.meta;
 
-                const duplicate = await findDuplicate(vendorId, nameKey, code, name, code);
+                const duplicate = await findDuplicate(vendorId, { nameKey, name, embroideryType, code });
                 if (duplicate) return duplicate;
 
                 const used = await precedenceService.countLive(EmbroideryMaster, scope);
@@ -262,6 +264,7 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, price
                     vendorId,
                     name,
                     nameKey,
+                    embroideryType,
                     code,
                     codeKey: code,
                     price,
@@ -276,14 +279,14 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, price
                 if (created.error) {
                     // Undo the room made for it.
                     await precedenceService.closeGap(EmbroideryMaster, scope, position);
-                    const duplicateResult = duplicateKeyResult(created.error, name, code);
+                    const duplicateResult = duplicateKeyResult(created.error, name, embroideryType, code);
                     if (duplicateResult) return duplicateResult;
                     throw created.error;
                 }
 
                 const { _id, status, createdAt, updatedAt } = created.value;
                 return common.returnResult(true, 201, 'Embroidery created successfully', {
-                    embroidery: { _id, name, code, price, description, precedence: position, images, status, createdAt, updatedAt }
+                    embroidery: { _id, name, embroideryType, code, price, description, precedence: position, images, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
@@ -302,14 +305,14 @@ const createEmbroidery = async (vendorId, companyMasterData, { name, code, price
 };
 
 /**
- * Replaces name, code, price, description and images and, when `precedence` is
+ * Replaces name, type, code, price, description and images and, when `precedence` is
  * given, moves the record there (past the end = last; the rows in between
  * shift). Images: the new files + optional imageOrder (none = keep the
  * current ones and add the new ones after them). New files are uploaded
  * BEFORE the lock; on success the images dropped from the record are
  * discarded, otherwise the new uploads are.
  */
-const updateEmbroidery = async (vendorId, id, { name, code, price, description, precedence }, userId, { files, imageOrder, companyMasterData, websiteMasterData } = {}) => {
+const updateEmbroidery = async (vendorId, id, { name, embroideryType, code, price, description, precedence }, userId, { files, imageOrder, companyMasterData, websiteMasterData } = {}) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid embroidery id.');
         const nameKey = toNameKey(name);
@@ -317,7 +320,7 @@ const updateEmbroidery = async (vendorId, id, { name, code, price, description, 
         // Checked before any file is uploaded (and again under the lock).
         const before = await findLiveEmbroidery(vendorId, id, { _id: 1, images: 1 });
         if (!before) return common.returnResult(false, 404, 'Embroidery not found.');
-        const early = await findDuplicate(vendorId, nameKey, code, name, code, id);
+        const early = await findDuplicate(vendorId, { nameKey, name, embroideryType, code }, id);
         if (early) return early;
 
         const prepared = await recordImagesService.prepareImages({
@@ -339,16 +342,16 @@ const updateEmbroidery = async (vendorId, id, { name, code, price, description, 
                 });
                 if (!finalImages.isSuccess) return finalImages;
 
-                const duplicate = await findDuplicate(vendorId, nameKey, code, name, code, id);
+                const duplicate = await findDuplicate(vendorId, { nameKey, name, embroideryType, code }, id);
                 if (duplicate) return duplicate;
 
                 const updated = await settle(EmbroideryMaster.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, code, codeKey: code, price, description, images: finalImages.meta.images, updatedBy: userId || null } },
+                    { $set: { name, nameKey, embroideryType, code, codeKey: code, price, description, images: finalImages.meta.images, updatedBy: userId || null } },
                     { runValidators: true }
                 ));
                 if (updated.error) {
-                    const duplicateResult = duplicateKeyResult(updated.error, name, code);
+                    const duplicateResult = duplicateKeyResult(updated.error, name, embroideryType, code);
                     if (duplicateResult) return duplicateResult;
                     throw updated.error;
                 }

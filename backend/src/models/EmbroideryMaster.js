@@ -10,6 +10,9 @@ export const EMBROIDERY_CODE_MAX_LENGTH = 20;
 // Letters, numbers, - and _ (stored upper-cased).
 export const EMBROIDERY_CODE_PATTERN = /^[A-Z0-9_-]+$/;
 export const EMBROIDERY_DESCRIPTION_MAX_LENGTH = 250;
+// How the embroidery is made. The same name may exist once per type.
+export const EMBROIDERY_TYPES = Object.freeze({ HAND: 'HAND', MACHINE: 'MACHINE' });
+export const EMBROIDERY_TYPE_VALUES = Object.freeze(Object.values(EMBROIDERY_TYPES));
 // CompanyMaster.numberOfEmbroideryAllowed default - also used for a
 // CompanyMaster written before that field existed (field missing).
 export const DEFAULT_EMBROIDERY_ALLOWED = 10;
@@ -39,8 +42,15 @@ const embroideryMasterSchema = new mongoose.Schema({
         minlength: EMBROIDERY_NAME_MIN_LENGTH,
         maxlength: EMBROIDERY_NAME_MAX_LENGTH
     },
-    // Lower-cased name: the case-insensitive uniqueness key and the A-Z sort
-    // key. Removed on soft delete so the name can be used again.
+    // Hand or machine work. null = a record saved before types existed; it
+    // gets one the next time it is edited (the Joi schema requires it).
+    embroideryType: {
+        type: String,
+        enum: [...EMBROIDERY_TYPE_VALUES, null],
+        default: null
+    },
+    // Lower-cased name: the case-insensitive uniqueness key (together with
+    // embroideryType) and the A-Z sort key. Removed on soft delete so the name can be used again.
     nameKey: {
         type: String,
         maxlength: EMBROIDERY_NAME_MAX_LENGTH
@@ -85,9 +95,10 @@ const embroideryMasterSchema = new mongoose.Schema({
     timestamps: true
 });
 
-// Unique name and code per vendor - for live records only.
+// Unique name + type, and unique code, per vendor - for live records only.
+// (Replaced { vendorId, nameKey } - see migrations/embroideryTypeIndex.js.)
 embroideryMasterSchema.index(
-    { vendorId: 1, nameKey: 1 },
+    { vendorId: 1, nameKey: 1, embroideryType: 1 },
     { unique: true, partialFilterExpression: { nameKey: { $type: 'string' } } }
 );
 embroideryMasterSchema.index(

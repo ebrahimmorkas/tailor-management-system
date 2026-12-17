@@ -32,6 +32,7 @@ const formatDesigns = (tags, imagesById) => {
         return (tags || []).map((tag) => ({
             name: tag.name,
             code: tag.code || null,
+            embroideryType: tag.embroideryType ?? null,
             pieces: tag.pieces,
             images: recordImagesService.formatImages(imagesById.get(String(tag.designId)))
         }));

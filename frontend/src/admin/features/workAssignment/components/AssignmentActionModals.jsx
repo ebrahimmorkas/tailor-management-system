@@ -6,13 +6,13 @@ import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 import InputField from '../../../../components/common/InputField/InputField';
 import TextArea from '../../../../components/common/TextArea/TextArea';
-import SegmentedControl from '../../../../components/common/SegmentedControl/SegmentedControl';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import { useErrorToast } from '../../../../components/common/Toast';
 import { workLocationLabel, WORK_LOCATION_BADGE } from '../../workMaster/constants/workLocation';
 import * as api from '../api/workAssignmentApi';
+import WorkPlanFields from './WorkPlanFields';
 import {
-  PRIORITIES, PRIORITY_BADGE, STATUS_BADGE, statusLabel, priorityLabel, setLabel, formatDay, dayOf, dateOf, isOutHouse, piecesText,
+  PRIORITY_BADGE, STATUS_BADGE, statusLabel, priorityLabel, setLabel, formatDay, dayOf, dateOf, isOutHouse, piecesText,
 } from '../constants/workAssignment';
 
 const digits = (text, max = 4) => String(text ?? '').replace(/\D/g, '').slice(0, max);
@@ -140,13 +140,10 @@ const ReceiveModal = ({ assignment, today, limits, onClose, onDone }) => {
   );
 };
 
-// Pieces, priority, dates, instructions.
-const EditModal = ({ assignment, limits, onClose, onDone }) => {
+// Pieces, priority, dates.
+const EditModal = ({ assignment, onClose, onDone }) => {
   const [pieces, setPieces] = useState(String(assignment.pieces));
-  const [priority, setPriority] = useState(assignment.priority);
-  const [startDate, setStartDate] = useState(assignment.startDate);
-  const [endDate, setEndDate] = useState(assignment.endDate);
-  const [instructions, setInstructions] = useState(assignment.instructions || '');
+  const [plan, setPlan] = useState({ priority: assignment.priority, startDate: assignment.startDate, endDate: assignment.endDate });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const toastErrors = useErrorToast();
@@ -155,7 +152,7 @@ const EditModal = ({ assignment, limits, onClose, onDone }) => {
     const n = Number(pieces);
     const min = Math.max(assignment.completedPieces, 1);
     if (!Number.isInteger(n) || n < min) found.pieces = `At least ${min}.`;
-    if (startDate && endDate && dayOf(endDate) < dayOf(startDate)) found.endDate = 'End date cannot be before the start date.';
+    if (plan.startDate && plan.endDate && plan.endDate < plan.startDate) found.endDate = 'Due date cannot be before the start date.';
     setErrors(found);
     if (Object.keys(found).length) {
       toastErrors(found);
@@ -163,9 +160,7 @@ const EditModal = ({ assignment, limits, onClose, onDone }) => {
     }
     setBusy(true);
     try {
-      const result = await api.updateAssignment(assignment._id, {
-        pieces: n, priority, startDate: dayOf(startDate), endDate: dayOf(endDate), instructions,
-      });
+      const result = await api.updateAssignment(assignment._id, { pieces: n, ...plan });
       onDone(result?.message || 'Work updated.');
     } catch (err) {
       const fieldErrors = Object.fromEntries((err.errors || []).map((e) => [e.field, e.message]));
@@ -194,23 +189,7 @@ const EditModal = ({ assignment, limits, onClose, onDone }) => {
           error={errors.pieces}
           onChange={(e) => setPieces(digits(e.target.value))}
         />
-        <div>
-          <p className="mb-1 text-sm font-medium text-gray-700">Priority</p>
-          <SegmentedControl ariaLabel="Priority" size="md" options={PRIORITIES} value={priority} onChange={setPriority} />
-        </div>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <DatePicker label="Start date" clearable value={startDate || undefined} onChange={setStartDate} />
-          <DatePicker label="End date" clearable value={endDate || undefined} error={errors.endDate} onChange={setEndDate} />
-        </div>
-        <TextArea
-          label="Instructions"
-          id="edit-instructions"
-          rows={3}
-          value={instructions}
-          maxLength={limits.instructionsMaxLength}
-          showCharCount
-          onChange={(e) => setInstructions(e.target.value)}
-        />
+        <WorkPlanFields value={plan} errors={errors} disabled={busy} onChange={(patch) => setPlan((prev) => ({ ...prev, ...patch }))} />
       </div>
     </Modal>
   );

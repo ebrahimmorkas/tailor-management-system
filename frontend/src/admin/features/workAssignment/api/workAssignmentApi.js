@@ -35,19 +35,21 @@ export const setItemFlow = (orderId, clothTypeId, flowId) =>
 
 /**
  * Give one work's pieces to one or more workers at once.
- * @param {Object} values - { workId, shares: [{ workerId, lines: [{ clothTypeId, subTypeId, setKey, pieces }] }],
- *   priority, startDate, endDate, instructions, givenDate }
+ * @param {Object} values - { workId, shares: [{ workerId,
+ *   lines: [{ clothTypeId, subTypeId, setKey, pieces }], priority, startDate, endDate, givenDate }] }
  */
 export const assignWork = (orderId, values) => apiRequest(`${BASE}/assign-work/${id(orderId)}`, {
   method: 'POST',
   body: {
     workId: values.workId,
-    shares: values.shares.map((share) => ({ workerId: share.workerId, lines: toLines(share.lines) })),
-    priority: values.priority,
-    startDate: values.startDate || null,
-    endDate: values.endDate || null,
-    instructions: values.instructions || '',
-    givenDate: values.givenDate || null,
+    shares: values.shares.map((share) => ({
+      workerId: share.workerId,
+      lines: toLines(share.lines),
+      priority: share.priority,
+      startDate: share.startDate || null,
+      endDate: share.endDate || null,
+      givenDate: share.givenDate || null,
+    })),
   },
 });
 
@@ -72,7 +74,7 @@ export const getFilterOptions = (signal) => apiRequest(`${BASE}/get-filter-optio
 /** One assignment with its history (newest first). */
 export const getAssignment = (assignmentId, signal) => apiRequest(`${BASE}/get-assignment/${id(assignmentId)}`, { signal });
 
-/** @param {Object} values - { pieces, priority, startDate, endDate, instructions } */
+/** @param {Object} values - { pieces, priority, startDate, endDate } */
 export const updateAssignment = (assignmentId, values) => apiRequest(`${BASE}/update-assignment/${id(assignmentId)}`, {
   method: 'PUT',
   body: {
@@ -80,7 +82,6 @@ export const updateAssignment = (assignmentId, values) => apiRequest(`${BASE}/up
     priority: values.priority,
     startDate: values.startDate || null,
     endDate: values.endDate || null,
-    instructions: values.instructions || '',
   },
 });
 

@@ -16,9 +16,10 @@ const toQuery = (params) => {
 // existing image's _id or "new:<n>" (the n-th new file). Only send precedence
 // when one was typed (missing = server decides: create -> last, update ->
 // keep its place).
-const toFormData = ({ name, code, price, description, precedence, images = [] }) => {
+const toFormData = ({ name, embroideryType, code, price, description, precedence, images = [] }) => {
   const form = new FormData();
   form.append('name', name);
+  form.append('embroideryType', embroideryType);
   form.append('code', code);
   form.append('price', price === null || price === undefined ? '' : String(price));
   form.append('description', description || '');
@@ -36,7 +37,7 @@ const toFormData = ({ name, code, price, description, precedence, images = [] })
 };
 
 /**
- * @param {Object} params - { page, limit, search, status ('all'|'A'|'I'), sortBy, fromDate, toDate (ISO) }
+ * @param {Object} params - { page, limit, search, status ('all'|'A'|'I'), embroideryType ('all'|'HAND'|'MACHINE'), sortBy, fromDate, toDate (ISO) }
  * @param {AbortSignal} [signal]
  * @returns {Promise<{ embroideries, pagination, usage: { used, limit, remaining }, canWrite,
  *   imageRules: { maxImages, maxSizeMB, allowedFormats } }>}
@@ -44,7 +45,7 @@ const toFormData = ({ name, code, price, description, precedence, images = [] })
 export const getEmbroideries = (params, signal) => apiRequest(`${BASE}/get-embroideries?${toQuery(params)}`, { signal });
 
 /**
- * @param {Object} values - { name, code, price, description, precedence, images: [{ id } | { file }] }
+ * @param {Object} values - { name, embroideryType ('HAND'|'MACHINE'), code, price, description, precedence, images: [{ id } | { file }] }
  * @param {(fraction: number) => void} [onProgress] - upload progress, 0..1
  */
 export const createEmbroidery = (values, onProgress) =>

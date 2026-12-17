@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import * as api from '../api/ordersApi';
 import useOrderActions from '../hooks/useOrderActions';
 import DeleteOrderDialog from '../components/DeleteOrderDialog';
+import { paymentMethodLabel } from '../orderPayment';
+import { nameWithType } from '../../embroideryMaster/constants/embroideryType';
 import { clothColorAt } from '../orderColors';
 import Button from '../../../../components/common/Buttons/Button';
 import Badge from '../../../../components/common/Badge/Badge';
@@ -44,7 +46,7 @@ const TagList = ({ title, tags }) => (
       {tags.map((tag, index) => (
         <li key={`${tag.name}-${index}`} className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
           <span className="min-w-0 break-words text-gray-800">
-            {tag.name}{tag.code && <span className="ml-1 font-mono text-xs text-gray-500">{tag.code}</span>}
+            {nameWithType(tag.name, tag.embroideryType)}{tag.code && <span className="ml-1 font-mono text-xs text-gray-500">{tag.code}</span>}
           </span>
           <span className="tabular-nums text-gray-600">
             {tag.pieces} pc × {priceText(tag.price)} = <span className="font-medium text-gray-900">{amountText(tag.amount)}</span>
@@ -73,6 +75,14 @@ const FabricList = ({ fabrics }) => (
             {line.metersPerPiece !== null && ` × ${formatNumber(line.metersPerPiece)} m = ${formatNumber(line.totalMeters)} m`}
             {line.source === 'shop' && ` · ${priceText(line.pricePerMeter)} per m`}
           </p>
+          {line.metersBrought !== null && (
+            <p className="mt-0.5 text-xs text-gray-600">
+              {formatNumber(line.metersBrought)} m brought by the customer
+              {line.totalMeters !== null && (line.metersBrought < line.totalMeters
+                ? <span className="font-medium text-amber-700"> · {formatNumber(line.totalMeters - line.metersBrought)} m short</span>
+                : ` · ${formatNumber(line.metersBrought - line.totalMeters)} m left over`)}
+            </p>
+          )}
           {line.rolls.length > 0 && (
             <p className="mt-0.5 text-xs text-gray-500">
               Cut from {line.rolls.map((roll) => `#${roll.rollNumber} (${formatNumber(roll.meters)} m of ${formatNumber(roll.rollSize)} m)`).join(', ')}
@@ -283,7 +293,15 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
         <Fact label="Order date">{formatZonedDate(order.orderDate)}</Fact>
         <Fact label="Delivery date">{order.deliveryDate ? formatZonedDate(order.deliveryDate) : '—'}</Fact>
         <Fact label="Total quantity"><span className="tabular-nums">{order.totalQuantity}</span></Fact>
-        <Fact label="Grand total" emphasis>{amountText(order.totalAmount)}</Fact>
+        <Fact label="Grand total"><span className="tabular-nums">{amountText(order.totalAmount)}</span></Fact>
+        <Fact label="Advance">
+          <span className="tabular-nums">{amountText(order.payment.advance)}</span>
+          {order.payment.advanceMethod && <p className="text-sm font-normal text-gray-500">{paymentMethodLabel(order.payment.advanceMethod)}</p>}
+        </Fact>
+        <Fact label="Remaining" emphasis>
+          {amountText(order.payment.balance)}
+          {order.payment.balanceMethod && <p className="text-sm font-normal text-gray-500">{paymentMethodLabel(order.payment.balanceMethod)}</p>}
+        </Fact>
       </div>
 
       <div className="space-y-4">

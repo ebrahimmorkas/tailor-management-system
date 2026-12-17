@@ -14,6 +14,7 @@ import { WORK_LOCATIONS } from '../models/WorkMaster.js';
 import { ORDER_DELIVERIES_MAX } from '../models/Order.js';
 import orderService from './orderService.js';
 import orderProgressService from './orderProgressService.js';
+import clothTypeService from './clothTypeService.js';
 import { LIVE_STATUSES } from './common/precedenceService.js';
 import { DEFAULT_TIMEZONE, todayString, startOfDay, toDayString } from '../utils/zonedDate.js';
 import common from '../utils/common.js';
@@ -268,13 +269,14 @@ const fetchOrderWork = async (vendorId, orderId) => {
         });
         if (!order) return common.returnResult(false, 404, ORDER_NOT_FOUND);
 
-        const [assignments, flows, works] = await Promise.all([
+        const [assignments, flows, works, skippedByType] = await Promise.all([
             WorkAssignment.find({ vendorId, orderId: order._id }, { history: 0 })
                 .sort({ createdAt: 1, _id: 1 })
                 .limit(MAX_ORDER_ASSIGNMENTS)
                 .lean(),
             fetchFlowOptions(vendorId),
-            fetchWorkOptions(vendorId)
+            fetchWorkOptions(vendorId),
+            clothTypeService.fetchSkippedWorksByType(vendorId, order.items.map((item) => item.clothTypeId))
         ]);
         const holding = assignments.filter((a) => a.workStatus !== WORK_STATUSES.CANCELLED);
         const counts = orderProgressService.countPieces(holding);
@@ -289,7 +291,7 @@ const fetchOrderWork = async (vendorId, orderId) => {
                 works: [...byWork.entries()].map(([workId, entry]) => ({ workId, ...entry }))
             };
         });
-        return common.returnResult(true, 200, 'Order work fetched successfully', { order, sets, assignments, flows, works });
+        return common.returnResult(true, 200, 'Order work fetched successfully', { order, sets, assignments, flows, works, skippedByType });
     } catch (err) {
         throw err;
     }
@@ -310,10 +312,18 @@ const setItemFlow = async (vendorId, orderId, { clothTypeId, flowId }, actor) =>
 
                 let snapshot = null;
                 if (flowId) {
-                    const flow = await FlowMaster.findOne({ _id: flowId, vendorId, status: 'A' }, { name: 1, steps: 1 }).lean();
+                    const [flow, skippedByType] = await Promise.all([
+                        FlowMaster.findOne({ _id: flowId, vendorId, status: 'A' }, { name: 1, steps: 1 }).lean(),
+                        clothTypeService.fetchSkippedWorksByType(vendorId, [item.clothTypeId])
+                    ]);
                     if (!flow) return common.returnResult(false, 404, 'This flow is no longer active. Pick another one.');
-                    snapshot = await orderProgressService.toFlowSnapshot(vendorId, flow);
-                    if (!snapshot) return common.returnResult(false, 400, `"${flow.name}" has no steps linked to works. Fix it in Flow Master first.`);
+                    const full = await orderProgressService.toFlowSnapshot(vendorId, flow);
+                    if (!full) return common.returnResult(false, 400, `"${flow.name}" has no steps linked to works. Fix it in Flow Master first.`);
+                    // Less the works this cloth does not need.
+                    snapshot = orderProgressService.withoutSkippedWorks(full, skippedByType.get(String(item.clothTypeId)));
+                    if (!snapshot) {
+                        return common.returnResult(false, 400, `Every step of "${flow.name}" is marked "not needed" for ${item.clothTypeName} in Types of Clothes. Pick another flow.`);
+                    }
                 }
                 await Order.updateOne(
                     { _id: order._id, vendorId },
@@ -401,6 +411,14 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                 }
 
                 const setsByLine = new Map(orderProgressService.listOrderSets(order).map((set) => [set.lineKey, set]));
+                // A work a cloth skips (Types of Clothes) is never given for it.
+                const lines = shares.flatMap((entry) => entry.lines);
+                const skippedByType = await clothTypeService.fetchSkippedWorksByType(vendorId, lines.map((line) => line.clothTypeId));
+                const skippedLine = lines.find((line) => skippedByType.get(String(line.clothTypeId))?.has(String(work._id)));
+                if (skippedLine) {
+                    const skippedItem = order.items.find((i) => String(i.clothTypeId) === String(skippedLine.clothTypeId));
+                    return common.returnResult(false, 400, `${work.name} is marked "not needed" for ${skippedItem?.clothTypeName || 'this cloth'} in Types of Clothes, so it cannot be given.`);
+                }
                 const counts = orderProgressService.countPieces(await orderProgressService.loadHoldingAssignments(vendorId, order._id));
                 // Pieces asked per set across every worker, checked against what is left.
                 const askedByLine = new Map();
@@ -436,6 +454,7 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                     orderId: order._id,
                     orderNumber: order.orderNumber,
                     customerName: order.customer?.name ?? null,
+                    customerPhone: order.customer?.phoneNumber ?? null,
                     clothTypeId: set.clothTypeId,
                     clothTypeName: set.clothTypeName,
                     subTypeId: set.subTypeId,
@@ -504,6 +523,7 @@ const fetchAssignments = async (vendorId, query) => {
             filter.$or = [
                 { orderNumber: { $regex: `^${pattern.toUpperCase()}` } },
                 { customerName: { $regex: pattern, $options: 'i' } },
+                { customerPhone: { $regex: pattern } },
                 { workerName: { $regex: pattern, $options: 'i' } },
                 { clothTypeName: { $regex: pattern, $options: 'i' } }
             ];
@@ -800,6 +820,7 @@ const reassignAssignment = async (vendorId, id, { workerId, note }, actor) => {
                     orderId: assignment.orderId,
                     orderNumber: assignment.orderNumber,
                     customerName: assignment.customerName,
+                    customerPhone: assignment.customerPhone ?? null,
                     clothTypeId: assignment.clothTypeId,
                     clothTypeName: assignment.clothTypeName,
                     subTypeId: assignment.subTypeId,

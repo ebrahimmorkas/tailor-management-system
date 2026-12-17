@@ -16,6 +16,7 @@ import useAssignmentActions from '../hooks/useAssignmentActions';
 import {
   STATUS_FILTER_OPTIONS, SORT_OPTIONS, PRIORITIES, STATUS_BADGE, PRIORITY_BADGE, statusLabel, priorityLabel, setLabel, formatDay, isOutHouse,
 } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const PAGE_SIZE_OPTIONS = [20, 50, 100].map((n) => ({ value: String(n), label: `${n} per page` }));
 const LOCATION_FILTER = [{ value: 'all', label: 'In House & Out House' }, ...WORK_LOCATION_OPTIONS];
@@ -117,14 +118,9 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
   const columns = [
     {
       key: 'order',
-      label: 'Order',
-      width: '150px',
-      render: (a) => (
-        <div className="min-w-0">
-          <p className="font-mono font-medium text-gray-900">{a.orderNumber}</p>
-          {a.customerName && <p className="truncate text-xs text-gray-500">{a.customerName}</p>}
-        </div>
-      ),
+      label: 'Customer',
+      width: '180px',
+      render: (a) => <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />,
     },
     { key: 'set', label: 'Measurement', render: (a) => <span className="text-gray-900">{setLabel(a, true)}</span> },
     {
@@ -166,9 +162,10 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
   const mobileCard = (a) => (
     <div className="space-y-1">
       <div className="flex items-start justify-between gap-2">
-        <p className="font-medium text-gray-900"><span className="font-mono">{a.orderNumber}</span> · {setLabel(a, true)}</p>
+        <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
         <Badge variant={STATUS_BADGE[a.workStatus]} dot>{statusLabel(a)}</Badge>
       </div>
+      <p className="text-sm font-medium text-gray-900">{setLabel(a, true)}</p>
       <p className="text-sm text-gray-700">{a.workName} → {a.workerName} · {a.completedPieces}/{a.pieces} {isOutHouse(a) ? 'returned' : 'done'}</p>
       <p className={`text-xs ${a.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
         {workLocationLabel(a.workLocation)} · Given {formatDay(a.givenDate)} · Due {formatDay(a.endDate)} · {priorityLabel(a.priority)}
@@ -193,7 +190,7 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
               value={searchInput}
               maxLength={100}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Order no., customer, worker or cloth…"
+              placeholder="Customer, phone, order no., worker or cloth…"
               className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>

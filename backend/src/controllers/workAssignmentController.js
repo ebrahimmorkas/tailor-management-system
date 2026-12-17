@@ -61,6 +61,7 @@ export const formatAssignment = (assignment, today, withHistory = false) => {
             orderId: common.encodeId(assignment.orderId),
             orderNumber: assignment.orderNumber,
             customerName: assignment.customerName || null,
+            customerPhone: assignment.customerPhone || null,
             clothTypeId: common.encodeId(assignment.clothTypeId),
             clothTypeName: assignment.clothTypeName,
             subTypeId: encodeOrNull(assignment.subTypeId),
@@ -134,7 +135,7 @@ const formatWorkOption = (work) => {
 };
 
 // The order's work screen: cloths (with their flow) > sets with counts.
-const formatOrderWork = ({ order, sets, assignments, flows, works }, today) => {
+const formatOrderWork = ({ order, sets, assignments, flows, works, skippedByType }, today) => {
     try {
         const items = [];
         const byCloth = new Map();
@@ -146,6 +147,8 @@ const formatOrderWork = ({ order, sets, assignments, flows, works }, today) => {
                     clothTypeId: common.encodeId(set.clothTypeId),
                     clothTypeName: set.clothTypeName,
                     flow: formatItemFlow(item?.flow),
+                    // Works this cloth does not need (Types of Clothes) - never offered to give.
+                    skippedWorkIds: [...(skippedByType?.get(key) || [])].map((workId) => common.encodeId(workId)),
                     sets: []
                 };
                 byCloth.set(key, entry);

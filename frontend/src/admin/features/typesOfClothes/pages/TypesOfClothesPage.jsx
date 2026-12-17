@@ -62,6 +62,24 @@ const TypesOfClothesPage = () => {
   const [formState, setFormState] = useState({ open: false, type: null });
   const [pendingConfirm, setPendingConfirm] = useState(null); // { kind: 'delete'|'deactivate', type }
   const [busyId, setBusyId] = useState(null);
+  // workId -> name, to show each type's works not needed (refreshed when the form loads them).
+  const [workNames, setWorkNames] = useState(() => new Map());
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.getWorkOptions(controller.signal)
+      .then((result) => setWorkNames(new Map((result.works || []).map((work) => [work._id, work.name]))))
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
+
+  // The type form's works - fresh each time it opens.
+  const loadWorks = useCallback(async () => {
+    const result = await api.getWorkOptions();
+    const list = result.works || [];
+    setWorkNames(new Map(list.map((work) => [work._id, work.name])));
+    return list;
+  }, []);
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -138,16 +156,16 @@ const TypesOfClothesPage = () => {
   // Arrows only when the vendor sees the true order: every row, in precedence order.
   const canReorder = mayReorder && filters.sortBy === 'precedence' && !hasActiveFilters;
 
-  const handleSave = async ({ name, price, precedence, subTypes }) => {
+  const handleSave = async ({ name, price, precedence, subTypes, skippedWorkIds }) => {
     try {
       const editedType = formState.type;
       if (editedType) {
-        await api.updateType(editedType._id, { name, price, precedence, subTypes });
+        await api.updateType(editedType._id, { name, price, precedence, subTypes, skippedWorkIds });
         toast.success(subTypes ? 'Type and sub types updated.' : 'Type updated.');
         // Its open sub type panel shows the new list.
         if (subTypes) setPanelSignals((prev) => ({ ...prev, [editedType._id]: (prev[editedType._id] || 0) + 1 }));
       } else {
-        await api.createType({ name, price, precedence, subTypes });
+        await api.createType({ name, price, precedence, subTypes, skippedWorkIds });
         toast.success(subTypes?.length ? `Type added with ${subTypes.length} sub type(s).` : 'Type added.');
       }
       setFormState({ open: false, type: null });
@@ -228,6 +246,7 @@ const TypesOfClothesPage = () => {
     const busy = busyId === type._id;
     const price = formatPrice(type.price);
     const hasSubTypes = subTypeAccess?.visible && type.subTypeCount > 0;
+    const notNeeded = (type.skippedWorkIds || []).map((workId) => workNames.get(workId)).filter(Boolean);
     return (
       <li key={type._id} className="border-b border-gray-100 last:border-b-0">
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -253,6 +272,9 @@ const TypesOfClothesPage = () => {
               {subTypeAccess?.visible && `${type.subTypeCount ?? 0} sub type${type.subTypeCount === 1 ? '' : 's'} · `}
               Created {formatZonedDate(type.createdAt)}
             </p>
+            {notNeeded.length > 0 && (
+              <p className="mt-0.5 text-xs text-amber-700 break-words">Not needed: {notNeeded.join(', ')}</p>
+            )}
           </div>
           <Badge variant={type.status === 'A' ? 'green' : 'gray'} dot>
             {type.status === 'A' ? 'Active' : 'Inactive'}
@@ -422,6 +444,7 @@ const TypesOfClothesPage = () => {
             limit: subTypeAccess.limit ?? null,
             load: formState.type ? () => loadAllSubTypes(formState.type._id) : undefined,
           } : undefined}
+          works={{ load: loadWorks }}
           onSubmit={handleSave}
           onClose={() => setFormState({ open: false, type: null })}
         />

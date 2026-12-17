@@ -10,6 +10,7 @@ import * as api from '../api/workAssignmentApi';
 import useMyWorkActions from '../hooks/useMyWorkActions';
 import MyWorkCard from './MyWorkCard';
 import { setLabel, formatDay, daysBetween, piecesText } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 const SOON_DAYS = 7;
 const GROUPS = [
@@ -127,8 +128,8 @@ const MyDashboard = () => {
                 {data.recentDone.map((a) => (
                   <li key={a._id}>
                     <button type="button" onClick={() => actions.openDetails(a)} className="block w-full py-2 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
-                      <span className="block text-sm text-gray-900"><span className="font-medium">{a.workName}</span> · {piecesText(a.pieces)} · Order <span className="font-mono">{a.orderNumber}</span></span>
-                      <span className="block text-xs text-gray-500">{setLabel(a, true)} · {formatDay(a.completedDate)}</span>
+                      <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
+                      <span className="block text-xs text-gray-500"><span className="font-medium text-gray-700">{a.workName}</span> · {piecesText(a.pieces)} · {setLabel(a, true)} · {formatDay(a.completedDate)}</span>
                     </button>
                   </li>
                 ))}

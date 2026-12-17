@@ -4,6 +4,7 @@ import FlowMaster from '../models/FlowMaster.js';
 import WorkMaster from '../models/WorkMaster.js';
 import WorkAssignment, { WORK_STATUSES, HOLDING_WORK_STATUSES, OPEN_WORK_STATUSES } from '../models/WorkAssignment.js';
 import { LIVE_STATUSES } from './common/precedenceService.js';
+import clothTypeService from './clothTypeService.js';
 import common from '../utils/common.js';
 
 // ---------------------------------------------------------------------------
@@ -107,23 +108,38 @@ const fetchDefaultFlowSnapshot = async (vendorId) => {
 };
 
 /**
+ * A flow snapshot without the works a cloth skips (Set of workId strings,
+ * from Types of Clothes). null when no step is left.
+ */
+const withoutSkippedWorks = (snapshot, skipped) => {
+    try {
+        if (!snapshot || !skipped?.size) return snapshot;
+        const steps = snapshot.steps.filter((step) => !skipped.has(String(step.workId)));
+        return steps.length ? { ...snapshot, steps } : null;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Sets each built item's flow, in place: an item the order already had keeps
- * its flow (edit); a new one gets the default flow.
+ * its flow (edit); a new one gets the default flow, less the works its cloth
+ * skips.
  */
 const applyItemFlows = async (vendorId, builtItems, current = null) => {
     try {
         const kept = new Map((current?.items || []).map((item) => [String(item.clothTypeId), item.flow || null]));
-        let defaultFlow;
+        const fresh = builtItems.filter((item) => !kept.has(String(item.clothTypeId)));
+        const [defaultFlow, skippedByType] = fresh.length
+            ? await Promise.all([
+                fetchDefaultFlowSnapshot(vendorId),
+                clothTypeService.fetchSkippedWorksByType(vendorId, fresh.map((item) => item.clothTypeId))
+            ])
+            : [null, new Map()];
         for (const item of builtItems) {
             const key = String(item.clothTypeId);
-            if (kept.has(key)) {
-                // eslint-disable-next-line no-param-reassign
-                item.flow = kept.get(key);
-            } else {
-                if (defaultFlow === undefined) defaultFlow = await fetchDefaultFlowSnapshot(vendorId);
-                // eslint-disable-next-line no-param-reassign
-                item.flow = defaultFlow;
-            }
+            // eslint-disable-next-line no-param-reassign
+            item.flow = kept.has(key) ? kept.get(key) : withoutSkippedWorks(defaultFlow, skippedByType.get(key));
         }
         return builtItems;
     } catch (err) {
@@ -374,6 +390,7 @@ const syncAfterOrderEdit = async (vendorId, orderId) => {
                         $set: {
                             orderNumber: order.orderNumber,
                             customerName: order.customer?.name ?? null,
+                            customerPhone: order.customer?.phoneNumber ?? null,
                             clothTypeName: set.clothTypeName,
                             subTypeName: set.subTypeName,
                             setNumber: set.setNumber
@@ -436,6 +453,7 @@ export default {
     assignSetKeys,
     toFlowSnapshot,
     fetchDefaultFlowSnapshot,
+    withoutSkippedWorks,
     applyItemFlows,
     listOrderSets,
     loadHoldingAssignments,

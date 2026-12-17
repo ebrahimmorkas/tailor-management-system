@@ -7,6 +7,17 @@ export const CLOTH_TYPE_NAME_MAX_LENGTH = 100;
 // CompanyMaster.numberOfTypesOfClothesAllowed default - also used for a
 // CompanyMaster written before that field existed (field missing).
 export const DEFAULT_TYPES_OF_CLOTHES_ALLOWED = 10;
+// Absolute ceiling on skipped works of one cloth (far above any real Work
+// Master list).
+export const SKIPPED_WORKS_MAX = 200;
+
+const withinSkippedWorksMax = (ids) => {
+    try {
+        return ids.length <= SKIPPED_WORKS_MAX;
+    } catch (err) {
+        throw err;
+    }
+};
 
 // The main types of clothes a vendor stitches (Kurta, Izar, ...). Each can
 // have sub types (models/ClothSubType.js).
@@ -45,6 +56,18 @@ const clothTypeSchema = new mongoose.Schema({
     // sub type (it has none, or sub types are off for the vendor). Optional:
     // a type whose sub types carry the prices needs none. null = not set.
     price: priceField(),
+    // Work Master works this cloth never goes through (an Izar needs no
+    // Embroidery / Makkhi / Button): they are left out of the flow its orders
+    // follow and cannot be given for it. [] = every work applies. A work
+    // added to Work Master later applies until it is put here.
+    skippedWorkIds: {
+        type: [{ type: mongoose.Types.ObjectId, ref: 'WorkMaster' }],
+        default: [],
+        validate: {
+            validator: withinSkippedWorksMax,
+            message: `A cloth can skip at most ${SKIPPED_WORKS_MAX} works.`
+        }
+    },
 
     ...auditFields
 }, {

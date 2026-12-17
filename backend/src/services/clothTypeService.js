@@ -1,11 +1,12 @@
 import mongoose from 'mongoose';
-import ClothType, { DEFAULT_TYPES_OF_CLOTHES_ALLOWED } from '../models/ClothType.js';
+import ClothType, { DEFAULT_TYPES_OF_CLOTHES_ALLOWED, SKIPPED_WORKS_MAX } from '../models/ClothType.js';
 import ClothSubType from '../models/ClothSubType.js';
+import WorkMaster from '../models/WorkMaster.js';
 import precedenceService, { LIVE_STATUSES, settle } from './common/precedenceService.js';
 import common from '../utils/common.js';
 
 // Only these fields ever leave the service.
-const PROJECTION = { name: 1, price: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
+const PROJECTION = { name: 1, price: 1, skippedWorkIds: 1, precedence: 1, status: 1, createdAt: 1, updatedAt: 1 };
 
 const SORTS = {
     precedence: { precedence: 1, _id: 1 },
@@ -27,6 +28,7 @@ const typeLock = (vendorId) => ({ Model: ClothType, scope: typeScope(vendorId) }
 const subTypeLock = (vendorId, typeId) => ({ Model: ClothSubType, scope: subTypeScope(vendorId, typeId) });
 
 const duplicateMessage = (name) => `A type named "${name}" already exists.`;
+const UNKNOWN_SKIPPED_WORK = 'A work picked as "not needed" no longer exists (it may have been deleted). Reload the page and pick again.';
 const isDuplicateName = (error) => error?.code === 11000;
 
 // CompanyMaster.numberOfTypesOfClothesAllowed: null = unlimited; a document
@@ -140,15 +142,71 @@ const findLiveType = async (vendorId, id, projection = PROJECTION) => {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Skipped works
+// ---------------------------------------------------------------------------
+
+/**
+ * The vendor's live works (active and inactive), in Work Master order, for
+ * the "works not needed" choice on the type form: [{ _id, name, status }].
+ * [] when no work is created yet - the type is saved without any.
+ */
+const fetchWorkOptions = async (vendorId) => {
+    try {
+        const works = await WorkMaster.find({ vendorId, status: { $in: LIVE_STATUSES } }, { name: 1, status: 1 })
+            .sort({ precedence: 1, _id: 1 })
+            .limit(SKIPPED_WORKS_MAX)
+            .lean();
+        return common.returnResult(true, 200, 'Works fetched successfully', { works });
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Checks the works picked to skip (decoded ids) are live works of the vendor.
+ * @returns {Promise<Object|null>} a failed result, or null when all are fine
+ */
+const checkSkippedWorks = async (vendorId, skippedWorkIds) => {
+    try {
+        if (!skippedWorkIds?.length) return null;
+        const found = await WorkMaster.countDocuments({ _id: { $in: skippedWorkIds }, vendorId, status: { $in: LIVE_STATUSES } });
+        return found === skippedWorkIds.length ? null : common.returnResult(false, 404, UNKNOWN_SKIPPED_WORK);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The works each cloth skips: Map(clothTypeId string -> Set of workId
+ * strings), only for cloths that skip any. Deleted cloths are included - an
+ * order keeps pointing at its cloth.
+ */
+const fetchSkippedWorksByType = async (vendorId, clothTypeIds) => {
+    try {
+        const ids = [...new Set((clothTypeIds || []).map(String))];
+        if (ids.length === 0) return new Map();
+        const types = await ClothType.find(
+            { _id: { $in: ids }, vendorId, 'skippedWorkIds.0': { $exists: true } },
+            { skippedWorkIds: 1 }
+        ).lean();
+        return new Map(types.map((type) => [String(type._id), new Set(type.skippedWorkIds.map(String))]));
+    } catch (err) {
+        throw err;
+    }
+};
+
 /**
  * New type at `precedence` (missing / past the end = last). The limit, the
  * name check and the numbering all run under the list lock, so simultaneous
  * creates can neither pass the limit nor share a position.
  */
-const createClothType = async (vendorId, companyMasterData, { name, price = null, precedence }, userId) => {
+const createClothType = async (vendorId, companyMasterData, { name, price = null, precedence, skippedWorkIds = [] }, userId) => {
     try {
         const limit = resolveLimit(companyMasterData);
         const scope = typeScope(vendorId);
+        const skippedRefusal = await checkSkippedWorks(vendorId, skippedWorkIds);
+        if (skippedRefusal) return skippedRefusal;
 
         return await precedenceService.withScopeLocks(vendorId, [typeLock(vendorId)], async () => {
             try {
@@ -171,6 +229,7 @@ const createClothType = async (vendorId, companyMasterData, { name, price = null
                     name,
                     nameKey,
                     price,
+                    skippedWorkIds,
                     precedence: position,
                     status: 'A',
                     createdBy: userId || null,
@@ -186,7 +245,7 @@ const createClothType = async (vendorId, companyMasterData, { name, price = null
 
                 const { _id, status, createdAt, updatedAt } = outcome.value;
                 return common.returnResult(true, 201, 'Type created successfully', {
-                    type: { _id, name, price, precedence: position, status, createdAt, updatedAt }
+                    type: { _id, name, price, skippedWorkIds, precedence: position, status, createdAt, updatedAt }
                 });
             } catch (err) {
                 throw err;
@@ -198,13 +257,18 @@ const createClothType = async (vendorId, companyMasterData, { name, price = null
 };
 
 /**
- * Saves a type's name and price (null = no price) and, when `precedence` is
- * given, moves it there (past the end = last; the rows in between shift).
+ * Saves a type's name and price (null = no price), its skipped works when
+ * given (undefined = left as they are) and, when `precedence` is given, moves
+ * it there (past the end = last; the rows in between shift).
  */
-const updateClothType = async (vendorId, id, { name, price = null, precedence }, userId) => {
+const updateClothType = async (vendorId, id, { name, price = null, precedence, skippedWorkIds }, userId) => {
     try {
         if (!common.validateObjectId(id).valid) return common.returnResult(false, 400, 'Invalid type id.');
         const scope = typeScope(vendorId);
+        const skippedRefusal = await checkSkippedWorks(vendorId, skippedWorkIds);
+        if (skippedRefusal) return skippedRefusal;
+        const changes = { name, nameKey: toNameKey(name), price, updatedBy: userId || null };
+        if (skippedWorkIds !== undefined) changes.skippedWorkIds = skippedWorkIds;
 
         return await precedenceService.withScopeLocks(vendorId, [typeLock(vendorId)], async () => {
             try {
@@ -218,7 +282,7 @@ const updateClothType = async (vendorId, id, { name, price = null, precedence },
 
                 const outcome = await settle(ClothType.updateOne(
                     { _id: id, vendorId, status: { $in: LIVE_STATUSES } },
-                    { $set: { name, nameKey, price, updatedBy: userId || null } },
+                    { $set: changes },
                     { runValidators: true }
                 ));
                 if (outcome.error) {
@@ -345,6 +409,9 @@ const deleteClothType = async (vendorId, id, userId) => {
 };
 
 export default {
+    fetchWorkOptions,
+    checkSkippedWorks,
+    fetchSkippedWorksByType,
     fetchUsage,
     fetchClothTypes,
     fetchClothTypeById,

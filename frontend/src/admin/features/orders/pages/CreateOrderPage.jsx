@@ -24,7 +24,10 @@ import {
   buildOrderPayload,
   setHasFabricData,
   formStateFromOrder,
+  listClothProblems,
+  BASE_BLOCK,
 } from '../orderForm';
+import { focusField } from '../../../../utils/focusField';
 import { rollUsage, copyFabricLines } from '../orderFabrics';
 import { EMPTY_PAYMENT, paymentFromSaved, paymentSummary, paymentPayload } from '../orderPayment';
 import PaymentFields from '../components/PaymentFields';
@@ -45,8 +48,12 @@ import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { formatZonedDate, toDateInputValue } from '../../../../utils/zonedDate';
 import { dateToDay, dayToDate, startOfToday } from '../../../../utils/date';
 import DatePicker from '../../../../components/common/DatePicker/DatePicker';
+import { orderCustomerText } from '../../../../components/common/OrderCustomerLabel';
 
 const TAG_FIELDS = new Set(DESIGN_KINDS.map((design) => design.field));
+
+// Most problems listed at once under the form (the rest show as they are fixed).
+const PROBLEMS_SHOWN_MAX = 15;
 
 const listNames = (names) => (names.length <= 1
   ? names.join('')
@@ -129,6 +136,10 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   const [payment, setPayment] = useState(EMPTY_PAYMENT);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // After a save with mistakes: list them (live - each disappears once fixed).
+  const [showProblems, setShowProblems] = useState(false);
+  // Sections to open so a problem can be seen: { [typeId]: { blockKeys, setIds } }.
+  const [reveal, setReveal] = useState(null);
   // The last order saved here: { orderNumber, totalAmount }.
   const [lastSaved, setLastSaved] = useState(null);
   // Edit mode: the order as loaded ({ orderNumber, orderDate, status }).
@@ -441,30 +452,63 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     setOrderNumber('');
     setDeliveryDate(null);
     setPayment(EMPTY_PAYMENT);
+    setShowProblems(false);
+    setReveal(null);
   };
 
   const grandTotalCents = selectedTypeIds.reduce((sum, id) => sum + (sectionSummaries[id]?.amountCents || 0), 0);
   const paymentFigures = paymentSummary(payment, grandTotalCents);
 
-  // What still needs doing before the order can be saved.
-  const problems = (() => {
+  // Every mistake still to fix before the order can be saved, in screen
+  // order: [{ key, where, message, fieldId, reveal }] - each says exactly
+  // where it is and which field to go to.
+  const paymentError = paymentFigures.error;
+  const collectProblems = useCallback(() => {
     if (!data) return [];
     const list = [];
-    if (isManualNumber && !orderNumber.trim()) list.push('Enter the order number.');
-    if (data.features.customers.search && !customer) list.push('Choose the customer.');
-    if (selectedTypeIds.length === 0) list.push('Select at least one cloth.');
-    const withErrors = selectedTypeIds.filter((id) => sectionSummaries[id]?.hasErrors).map((id) => typeById.get(id)?.name || 'a cloth');
-    if (withErrors.length) list.push(`Fix what is marked "Check" in ${listNames(withErrors)}.`);
-    if (selectedTypeIds.length && paymentFigures.error) list.push(paymentFigures.error);
+    const add = (where, message, fieldId) => list.push({ key: fieldId, where, message, fieldId, reveal: null });
+    if (isManualNumber && !orderNumber.trim()) add('Order number', 'Enter the order number.', 'order-number');
+    if (data.features.customers.search && !customer) add('Customer', 'Choose the customer, or add a new one.', 'order-customer');
+    if (selectedTypeIds.length === 0) add('Clothes', 'Select at least one cloth.', 'order-clothes');
+    list.push(...listClothProblems({
+      selectedTypeIds, sections, typeById, subTypesEnabled, limits, available: designsAvailable, fabricCatalog,
+    }));
+    if (selectedTypeIds.length && paymentError) add('Payment', paymentError, 'order-advance');
     return list;
-  })();
+  }, [data, isManualNumber, orderNumber, customer, selectedTypeIds, sections, typeById, subTypesEnabled, limits, designsAvailable, fabricCatalog, paymentError]);
+  const problems = useMemo(() => (showProblems ? collectProblems() : []), [showProblems, collectProblems]);
+
+  // Opens every cloth / sub type / measurement holding one of these problems.
+  const revealProblems = (list) => {
+    const byType = {};
+    list.forEach(({ reveal: target }) => {
+      if (!target?.typeId) return;
+      if (!byType[target.typeId]) byType[target.typeId] = { blockKeys: [], setIds: [] };
+      if (target.blockKey && target.blockKey !== BASE_BLOCK) byType[target.typeId].blockKeys.push(target.blockKey);
+      if (target.setId) byType[target.typeId].setIds.push(target.setId);
+    });
+    const typeIds = Object.keys(byType);
+    if (!typeIds.length) return;
+    setOpenTypeIds((prev) => [...new Set([...prev, ...typeIds])]);
+    setReveal(byType);
+  };
+
+  // Takes the user to the field of one problem (opening what hides it) and highlights it.
+  const goToProblem = (problem, openAlso = [problem]) => {
+    revealProblems(openAlso);
+    focusField(problem.fieldId);
+  };
 
   const handleSave = async () => {
-    if (problems.length) {
-      setSaveError(problems.join(' '));
-      toastErrors(problems);
+    const found = collectProblems();
+    if (found.length) {
+      setShowProblems(true);
+      setSaveError('');
+      goToProblem(found[0], found);
+      toastErrors(found.map((problem) => `${problem.where}: ${problem.message}`));
       return;
     }
+    setShowProblems(false);
     setSaving(true);
     setSaveError('');
     try {
@@ -483,15 +527,16 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
         const { customerId, items, deliveryDate: day, payment: paid } = payload;
         const result = await api.updateOrder(orderId, { customerId, items, deliveryDate: day, payment: paid });
         rollsCache.current.clear();
-        toast.success(result.message || `Order ${result.orderNumber} updated.`);
+        toast.success(`${orderCustomerText({ name: customer?.name, orderNumber: result.orderNumber || editedOrder?.orderNumber })} updated.`);
         navigate(`${basePath}/${encodeURIComponent(orderId)}`);
         return;
       }
       const result = await api.createOrder(payload);
       rollsCache.current.clear();
-      setLastSaved({ _id: result._id, orderNumber: result.orderNumber, totalAmount: result.totalAmount });
+      const savedLabel = orderCustomerText({ name: customer?.name, orderNumber: result.orderNumber });
+      setLastSaved({ _id: result._id, orderNumber: result.orderNumber, label: savedLabel, totalAmount: result.totalAmount });
       resetForm();
-      toast.success(`Order ${result.orderNumber} saved.`);
+      toast.success(`${savedLabel} saved.`);
       // Fresh fabric stock for the next order.
       if (fabricsOn) setReloadKey((k) => k + 1);
     } catch (err) {
@@ -566,7 +611,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0">
         <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-gray-900">
-          {isEdit ? <>Edit order <span className="font-mono">{editedOrder?.orderNumber || ''}</span></> : 'New order'}
+          {isEdit ? <>Edit order{customer?.name ? ` · ${customer.name}` : ''} <span className="font-mono text-base font-normal text-gray-500">{editedOrder?.orderNumber || ''}</span></> : 'New order'}
           {isEdit && editedOrder?.status === 'I' && <Badge variant="gray" dot>Inactive</Badge>}
         </h1>
         <p className="text-sm text-gray-500">
@@ -671,6 +716,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
           onAddSet={addSet}
           onRemoveSet={requestRemoveSet}
           onCopySet={requestCopySet}
+          reveal={reveal?.[typeId]}
         />
       ),
     });
@@ -681,7 +727,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       {header}
 
       {lastSaved && (
-        <Alert variant="success" title={`Order ${lastSaved.orderNumber} saved`} dismissible onDismiss={() => setLastSaved(null)}>
+        <Alert variant="success" title={`${lastSaved.label} saved`} dismissible onDismiss={() => setLastSaved(null)}>
           Total {formatAmount(Math.round(lastSaved.totalAmount * 100))}. The form is ready for the next order.
           {canGiveWork && lastSaved._id && (
             <div className="mt-2">
@@ -704,6 +750,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
               autoComplete="off"
               value={orderNumber}
               maxLength={data.limits.orderNumberMaxLength}
+              error={showProblems && !orderNumber.trim() ? 'Enter the order number.' : ''}
               onChange={(e) => setOrderNumber(e.target.value.toUpperCase().replace(ORDER_NUMBER_PATTERN, ''))}
             />
           </div>
@@ -717,6 +764,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
             label=""
             value={customer}
             onChange={setCustomer}
+            error={showProblems && !customer ? 'Choose the customer, or add a new one.' : ''}
             searchCustomers={api.searchCustomers}
             createCustomer={api.createCustomer}
             canCreate={features.customers.create}
@@ -753,6 +801,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
             options={clothOptions}
             value={selectedTypeIds}
             onChange={(ids) => requestTypes(ids)}
+            error={showProblems && selectedTypeIds.length === 0 ? 'Select at least one cloth.' : ''}
             placeholder="Select clothes"
           />
         )}
@@ -767,7 +816,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       {accordionItems.length > 0 && (
         <div className="space-y-4">
           <Accordion
-            id="order-clothes"
+            id="order-clothes-list"
             items={accordionItems}
             openKeys={openTypeIds}
             onChange={setOpenTypeIds}
@@ -798,6 +847,32 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
               <Button onClick={handleSave} loading={saving} loadingText="Saving…">{isEdit ? 'Save changes' : 'Save order'}</Button>
             </div>
           </div>
+          {problems.length > 0 && (
+            <Alert
+              variant="error"
+              title={problems.length === 1 ? '1 thing to fix before saving' : `${problems.length} things to fix before saving`}
+            >
+              <p className="mb-2 text-sm">Tap a line to go straight to it.</p>
+              <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+                {problems.slice(0, PROBLEMS_SHOWN_MAX).map((problem) => (
+                  <li key={problem.key} className="break-words">
+                    <button
+                      type="button"
+                      onClick={() => goToProblem(problem)}
+                      className="text-left underline-offset-2 hover:underline focus:outline-none focus-visible:underline"
+                    >
+                      <span className="font-semibold">{problem.where}</span>
+                      <span aria-hidden="true"> – </span>
+                      {problem.message}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+              {problems.length > PROBLEMS_SHOWN_MAX && (
+                <p className="mt-2 text-sm">…and {problems.length - PROBLEMS_SHOWN_MAX} more. Fix these first.</p>
+              )}
+            </Alert>
+          )}
           {saveError && (
             <Alert variant="error" title={isEdit ? 'The changes were not saved' : 'The order was not saved'} dismissible onDismiss={() => setSaveError('')}>
               {saveError}

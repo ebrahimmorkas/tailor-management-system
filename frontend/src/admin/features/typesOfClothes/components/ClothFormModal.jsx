@@ -6,6 +6,7 @@ import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import PrecedenceInput, { precedenceError } from '../../../../components/common/PrecedenceInput';
 import OrderedListInput, { createOrderedListItem } from '../../../../components/common/OrderedListInput';
 import Spinner from '../../../../components/common/Spinner/Spinner';
+import CheckboxGroup from '../../../../components/common/CheckboxGroup';
 import { useErrorToast } from '../../../../components/common/Toast';
 import {
   sanitizePriceInput,
@@ -64,8 +65,11 @@ const samePrice = (text, saved) => {
  *   edit: the type's current sub types, in order
  *   The form then also sends `subTypes`: create - [{ name, price }], in order; edit - the whole
  *   list [{ id?, name, price }] (only when it changed; a removed one is deleted).
+ * @param {Object} [props.works] - types only: pick the works this cloth needs
+ * @param {() => Promise<Array<{ _id: string, name: string, status: string }>>} props.works.load - the vendor's works
+ *   The form then also sends `skippedWorkIds` - the works left unticked (edit: only when changed).
  */
-const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPrecedence = true, subTypes: subTypesConfig, onSubmit, onClose }) => {
+const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSetPrecedence = true, subTypes: subTypesConfig, works: worksConfig, onSubmit, onClose }) => {
   const isEdit = !!item;
   const labels = LABELS[kind];
   const canChangeType = kind === 'subType' && isEdit && !!loadTypeOptions;
@@ -90,6 +94,45 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
   const [originalSubTypes, setOriginalSubTypes] = useState([]);
   const [subTypesLoading, setSubTypesLoading] = useState(hasSubTypes && isEdit && !!subTypesConfig?.load);
   const [subTypesLoadError, setSubTypesLoadError] = useState('');
+
+  // Works this cloth goes through (types only): every work is ticked unless the
+  // type already skips it. Unticked = skipped.
+  const hasWorks = kind === 'type' && !!worksConfig?.load;
+  const [worksState, setWorksState] = useState({ status: hasWorks ? 'loading' : 'idle', list: [], error: '' });
+  const [neededWorkIds, setNeededWorkIds] = useState([]);
+  const savedSkipped = item?.skippedWorkIds || [];
+
+  useEffect(() => {
+    if (!hasWorks) return undefined;
+    let active = true;
+    worksConfig.load()
+      .then((list) => {
+        if (!active) return;
+        const skipped = new Set(savedSkipped);
+        setWorksState({ status: 'ready', list, error: '' });
+        setNeededWorkIds(list.filter((work) => !skipped.has(work._id)).map((work) => work._id));
+      })
+      .catch((err) => {
+        if (active) setWorksState({ status: 'error', list: [], error: err.message || 'Could not load the works.' });
+      });
+    return () => { active = false; };
+    // Load once when the form opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const worksReady = worksState.status === 'ready';
+  const neededSet = new Set(neededWorkIds);
+  const skippedWorkIds = worksState.list.filter((work) => !neededSet.has(work._id)).map((work) => work._id);
+  // Only works still in Work Master count - a deleted one drops out on save.
+  const knownSaved = savedSkipped.filter((workId) => worksState.list.some((work) => work._id === workId));
+  const skippedChanged = worksReady && (skippedWorkIds.length !== knownSaved.length
+    || skippedWorkIds.some((workId) => !knownSaved.includes(workId))
+    || knownSaved.length !== savedSkipped.length);
+  const workOptions = worksState.list.map((work) => ({
+    value: work._id,
+    label: work.name,
+    description: work.status === 'A' ? '' : 'Inactive',
+  }));
 
   useEffect(() => {
     if (!hasSubTypes || !isEdit || !subTypesConfig.load) return undefined;
@@ -202,7 +245,9 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
     const sendSubTypes = subTypesEditable && subTypesChanged;
     const unchangedPrecedence = isEdit && Number(precedence) === item.precedence;
     const unchangedPrice = isEdit && samePrice(price, item.price);
-    if (isEdit && trimmed === item.name && unchangedPrice && unchangedPrecedence && !isMovingType && !sendSubTypes) {
+    // Edit: only sent when changed; create: whenever the works loaded.
+    const sendSkipped = worksReady && (!isEdit || skippedChanged);
+    if (isEdit && trimmed === item.name && unchangedPrice && unchangedPrecedence && !isMovingType && !sendSubTypes && !sendSkipped) {
       onClose();
       return;
     }
@@ -220,6 +265,7 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
       precedence: isMovingType || unchangedPrecedence ? '' : precedence,
       typeId: isMovingType ? typeId : undefined,
       ...(sendSubTypes ? { subTypes: subTypesToSend } : {}),
+      ...(sendSkipped ? { skippedWorkIds } : {}),
     });
     setSaving(false);
     if (!result.success) {
@@ -234,11 +280,11 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
       isOpen
       onClose={saving ? undefined : onClose}
       title={`${isEdit ? 'Edit' : 'Add'} ${labels.title}${kind === 'subType' && !isEdit && parentType ? ` to ${parentType.name}` : ''}`}
-      size={hasSubTypes ? 'md' : 'sm'}
+      size={hasSubTypes || hasWorks ? 'md' : 'sm'}
       footer={(
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
-          <Button type="submit" form="cloth-form" loading={saving} loadingText="Saving…" disabled={subTypesLoading}>
+          <Button type="submit" form="cloth-form" loading={saving} loadingText="Saving…" disabled={subTypesLoading || worksState.status === 'loading'}>
             {isEdit ? 'Save' : 'Add'}
           </Button>
         </div>
@@ -321,6 +367,35 @@ const ClothFormModal = ({ kind, item, total, parentType, loadTypeOptions, canSet
               clearError('precedence');
             }}
           />
+        )}
+
+        {hasWorks && (
+          <section className="border-t border-gray-100 pt-4">
+            {worksState.status === 'loading' ? (
+              <div className="flex items-center gap-2 text-sm text-gray-500"><Spinner size="sm" /> Loading works…</div>
+            ) : worksState.status === 'error' ? (
+              <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
+                {worksState.error} The works needed are left as they are; you can still save the {labels.title}.
+              </p>
+            ) : (
+              <CheckboxGroup
+                id="cloth-works"
+                label="Works needed"
+                summary={workOptions.length ? `${neededWorkIds.length} of ${workOptions.length} needed` : ''}
+                helperText={workOptions.length
+                  ? 'Untick the works this cloth never needs (e.g. an Izar needs no Embroidery). They are left out of its steps on new orders and cannot be given for it.'
+                  : ''}
+                options={workOptions}
+                value={neededWorkIds}
+                onChange={(next) => {
+                  setNeededWorkIds(next);
+                  clearError('skippedWorkIds');
+                }}
+                error={errors.skippedWorkIds}
+                emptyText="No works are created yet. Save this cloth now - once works are added in Work Master, come back here to untick the ones it does not need."
+              />
+            )}
+          </section>
         )}
 
         {hasSubTypes && (

@@ -8,6 +8,7 @@ import { workLocationLabel, WORK_LOCATIONS } from '../../workMaster/constants/wo
 import * as api from '../api/workAssignmentApi';
 import WorkPlanFields from './WorkPlanFields';
 import { DEFAULT_PRIORITY, setLabel, piecesText } from '../constants/workAssignment';
+import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
 // What a set has for one work: { held, completed, open }.
 export const countsFor = (set, workId) => set.works.find((w) => w.workId === workId) || { held: 0, completed: 0, open: 0 };
@@ -90,9 +91,11 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
   }));
   const given = allocatedTotal(split);
   const note = work ? earlierStepsNote(item, set, workId) : '';
-  // Works this measurement can still be given (for the picker).
+  // Works this measurement can still be given (for the picker) - never one
+  // its cloth does not need (Types of Clothes).
+  const skipped = new Set(item.skippedWorkIds || []);
   const workOptions = activeWorks
-    .filter((w) => set.quantity - countsFor(set, w._id).held > 0)
+    .filter((w) => !skipped.has(w._id) && set.quantity - countsFor(set, w._id).held > 0)
     .map((w) => ({ value: w._id, label: `${w.name} · ${workLocationLabel(w.workLocation)}` }));
 
   const validate = () => {
@@ -156,9 +159,10 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     >
       <div className="space-y-5">
         <div className="rounded-lg bg-gray-50 px-3 py-2.5">
+          <OrderCustomerLabel as="p" name={data.order.customer?.name} phone={data.order.customer?.phoneNumber} orderNumber={data.order.orderNumber} />
           <p className="font-medium text-gray-900">{setLabel({ clothTypeName: item.clothTypeName, subTypeName: set.subTypeName, setNumber: set.setNumber })}</p>
           <p className="text-sm text-gray-600">
-            Order <span className="font-mono">{data.order.orderNumber}</span> · {piecesText(set.quantity)}
+            {piecesText(set.quantity)}
             {work && <> · <span className="font-semibold text-gray-900">{left} left to give</span></>}
           </p>
         </div>
@@ -172,7 +176,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
             searchable
             options={workOptions}
             value={workId}
-            placeholder={workOptions.length ? 'Pick a work' : 'Every work is given'}
+            placeholder={workOptions.length ? 'Pick a work' : 'No work left to give'}
             error={errors.workId}
             onChange={(value) => {
               setWorkId(value || '');

@@ -8,7 +8,7 @@ const BASE = '/modules';
  * @returns {Promise<{
  *   modules: Array<{ code, moduleName, precedence, readOnly: boolean, permissions: string[] }>,
  *   isOwner: boolean,
- *   hasAccess: boolean   // false = a staff user with no permission anywhere (No Access page)
+ *   hasAccess: boolean   // false = no module at all, not even the Dashboard (No Access page)
  * }>}
  */
 export const getMyAssignedModules = (signal) => apiRequest(`${BASE}/get-my-assigned-modules`, { signal });

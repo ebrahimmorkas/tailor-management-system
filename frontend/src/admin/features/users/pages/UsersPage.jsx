@@ -297,7 +297,7 @@ const UsersPage = () => {
             {row.hasAccess ? (
               <Badge size="sm" variant="green">{row.access.length} module{row.access.length === 1 ? '' : 's'}</Badge>
             ) : (
-              <Badge size="sm" variant="red">No access</Badge>
+              <Badge size="sm" variant="gray">Dashboard only</Badge>
             )}
             {extras > 0 && <Badge size="sm" variant="yellow">+{extras} extra</Badge>}
           </div>

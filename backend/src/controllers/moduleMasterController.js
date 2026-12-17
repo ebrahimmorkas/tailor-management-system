@@ -35,8 +35,9 @@ const getAllModulesAdmin = async (req, res) => {
 
 // Currently-active modules for the logged-in user's own vendor - what the
 // frontend sidebar uses to decide which sections to show/hide - with what
-// the user may do in each. hasAccess false = a staff user with no permission
-// anywhere (the frontend shows the No Access page).
+// the user may do in each. Modules open to everyone (Dashboard, My
+// Work) count as access, so a staff user with no permission yet still gets in;
+// hasAccess false = not even those (the frontend shows the No Access page).
 const getMyAssignedModules = async (req, res) => {
     try {
         const staffPermissions = await userAccessService.getRequestPermissions(req);
@@ -48,7 +49,7 @@ const getMyAssignedModules = async (req, res) => {
         return common.sendSuccess(res, result.statusCode, result.message, {
             modules,
             isOwner: staffPermissions === null,
-            hasAccess: staffPermissions === null || modules.some((module) => module.permissions.length > 0)
+            hasAccess: staffPermissions === null || modules.length > 0
         });
     } catch (error) {
         logger.logException('moduleMasterController: getMyAssignedModules - Exception while fetching assigned modules', { error });

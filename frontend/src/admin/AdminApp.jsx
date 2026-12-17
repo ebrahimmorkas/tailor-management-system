@@ -142,7 +142,8 @@ const renderPage = (page) => {
  * open (assigned to the vendor, switched on platform-wide, and - for staff -
  * holding at least one permission in it); a module switched off only for
  * this vendor still shows and opens read-only.
- *   - a staff user with no access anywhere sees the No Access page;
+ *   - a staff user with no permission yet sees the Dashboard and their own
+ *     work; with not even those, the No Access page;
  *   - a page the user may not open (e.g. a stored / hand-edited page key)
  *     shows Access Denied - the backend refuses its data anyway.
  */

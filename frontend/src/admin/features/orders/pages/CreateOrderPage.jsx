@@ -40,7 +40,9 @@ import AccessState from '../../../../components/common/AccessState';
 import ConfirmDialog from '../../../../components/common/ConfirmDialog';
 import Badge from '../../../../components/common/Badge/Badge';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
-import { formatZonedDate } from '../../../../utils/zonedDate';
+import { formatZonedDate, toDateInputValue } from '../../../../utils/zonedDate';
+import { dateToDay, dayToDate, startOfToday } from '../../../../utils/date';
+import DatePicker from '../../../../components/common/DatePicker/DatePicker';
 
 const TAG_FIELDS = new Set(DESIGN_KINDS.map((design) => design.field));
 
@@ -116,6 +118,8 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   const [sections, setSections] = useState({});
   const [openTypeIds, setOpenTypeIds] = useState([]);
   const [orderNumber, setOrderNumber] = useState('');
+  // The day promised to the customer (a Date, or null).
+  const [deliveryDate, setDeliveryDate] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   // The last order saved here: { orderNumber, totalAmount }.
@@ -153,6 +157,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
           const { order, ...formData } = result;
           const state = formStateFromOrder(order);
           setEditedOrder({ orderNumber: order.orderNumber, orderDate: order.orderDate, status: order.status });
+          setDeliveryDate(dayToDate(toDateInputValue(order.deliveryDate)));
           setCustomer(state.customer);
           setSelectedTypeIds(state.selectedTypeIds);
           setSections(state.sections);
@@ -426,6 +431,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     setSections({});
     setOpenTypeIds([]);
     setOrderNumber('');
+    setDeliveryDate(null);
   };
 
   // What still needs doing before the order can be saved.
@@ -457,9 +463,10 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
         available: designsAvailable,
         fabricCatalog,
       });
+      payload.deliveryDate = dateToDay(deliveryDate);
       if (isEdit) {
         // The order number never changes - it is not sent.
-        const result = await api.updateOrder(orderId, { customerId: payload.customerId, items: payload.items });
+        const result = await api.updateOrder(orderId, { customerId: payload.customerId, items: payload.items, deliveryDate: payload.deliveryDate });
         rollsCache.current.clear();
         toast.success(result.message || `Order ${result.orderNumber} updated.`);
         navigate(`${basePath}/${encodeURIComponent(orderId)}`);
@@ -705,6 +712,18 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
         ) : (
           <Alert variant="info">The Customers module is not available for your account, so a customer cannot be chosen.</Alert>
         )}
+      </Panel>
+
+      <Panel title="Delivery date" description="When the customer will collect the order (optional). Shown on the dashboard when it is close.">
+        <div className="max-w-xs">
+          <DatePicker
+            label="Delivery date"
+            value={deliveryDate || undefined}
+            minDate={isEdit && editedOrder?.orderDate ? dayToDate(toDateInputValue(editedOrder.orderDate)) : startOfToday()}
+            clearable
+            onChange={(date) => setDeliveryDate(date || null)}
+          />
+        </div>
       </Panel>
 
       <Panel title="Clothes" description="Select every cloth to stitch - a section opens below for each one.">

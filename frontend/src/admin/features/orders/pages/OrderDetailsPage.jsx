@@ -281,6 +281,7 @@ const OrderDetailsPage = ({ orderId, basePath }) => {
           )}
         </Fact>
         <Fact label="Order date">{formatZonedDate(order.orderDate)}</Fact>
+        <Fact label="Delivery date">{order.deliveryDate ? formatZonedDate(order.deliveryDate) : '—'}</Fact>
         <Fact label="Total quantity"><span className="tabular-nums">{order.totalQuantity}</span></Fact>
         <Fact label="Grand total" emphasis>{amountText(order.totalAmount)}</Fact>
       </div>

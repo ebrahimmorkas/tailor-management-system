@@ -9,6 +9,7 @@ import {
  *
  *   const work = useAssignmentActions({ can, today, limits, onChanged: reload });
  *   <Table actions={work.actions} ... />
+ *   <Button onClick={() => work.openAction('receive', row)}>Mark done</Button>
  *   {work.dialogs}
  *
  * @param {Object} opts
@@ -63,7 +64,13 @@ const useAssignmentActions = ({ can, today, limits, onChanged, onMessage }) => {
     </>
   );
 
-  return { actions, dialogs, openDetails: (assignment) => setOpen({ type: 'details', assignment }) };
+  return {
+    actions,
+    dialogs,
+    openDetails: (assignment) => setOpen({ type: 'details', assignment }),
+    // Opens one action's dialog straight away, e.g. openAction('receive', row) for "Mark done".
+    openAction: (type, assignment) => setOpen({ type, assignment }),
+  };
 };
 
 export default useAssignmentActions;

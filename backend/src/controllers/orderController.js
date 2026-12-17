@@ -272,6 +272,7 @@ const formatOrderRow = (order) => {
             _id: common.encodeId(order._id),
             orderNumber: order.orderNumber,
             orderDate: order.orderDate,
+            deliveryDate: order.deliveryDate ?? null,
             customer: formatCustomerSnapshot(order.customer),
             totalQuantity: order.totalQuantity,
             totalAmount: order.totalAmount,
@@ -358,6 +359,7 @@ const formatOrderForEdit = (order) => {
             _id: common.encodeId(order._id),
             orderNumber: order.orderNumber,
             orderDate: order.orderDate,
+            deliveryDate: order.deliveryDate ?? null,
             status: order.status,
             customer: order.customerId ? { _id: common.encodeId(order.customerId), ...formatCustomerSnapshot(order.customer) } : null,
             items: order.items.map((item) => ({

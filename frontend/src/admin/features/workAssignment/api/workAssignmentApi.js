@@ -34,22 +34,20 @@ export const setItemFlow = (orderId, clothTypeId, flowId) =>
   apiRequest(`${BASE}/set-item-flow/${id(orderId)}`, { method: 'PATCH', body: { clothTypeId, flowId: flowId || null } });
 
 /**
- * @param {Object} values - { workId, workerId, lines: [{ clothTypeId, subTypeId, setKey, pieces }],
- *   priority, startDate, endDate, instructions, handOver, givenDate, confirmOutOfOrder }
+ * Give one work's pieces to one or more workers at once.
+ * @param {Object} values - { workId, shares: [{ workerId, lines: [{ clothTypeId, subTypeId, setKey, pieces }] }],
+ *   priority, startDate, endDate, instructions, givenDate }
  */
 export const assignWork = (orderId, values) => apiRequest(`${BASE}/assign-work/${id(orderId)}`, {
   method: 'POST',
   body: {
     workId: values.workId,
-    workerId: values.workerId,
-    lines: toLines(values.lines),
+    shares: values.shares.map((share) => ({ workerId: share.workerId, lines: toLines(share.lines) })),
     priority: values.priority,
     startDate: values.startDate || null,
     endDate: values.endDate || null,
     instructions: values.instructions || '',
-    handOver: !!values.handOver,
-    ...(values.handOver ? { givenDate: values.givenDate || null } : {}),
-    confirmOutOfOrder: !!values.confirmOutOfOrder,
+    givenDate: values.givenDate || null,
   },
 });
 

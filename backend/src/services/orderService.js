@@ -16,7 +16,7 @@ import FabricRoll from '../models/FabricRoll.js';
 import precedenceService, { settle, LIVE_STATUSES, BUSY_MESSAGE } from './common/precedenceService.js';
 import { STOCK_ENTRY_ROLLS_MAX } from '../models/FabricStockEntry.js';
 import { ORDERS_LIMIT_WHEN_MISSING } from '../models/Order.js';
-import { DEFAULT_TIMEZONE, monthRange } from '../utils/zonedDate.js';
+import { DEFAULT_TIMEZONE, monthRange, startOfDay, toDayString } from '../utils/zonedDate.js';
 import common from '../utils/common.js';
 
 // Flags of the modules the order screen reads from (each module's own flag,
@@ -734,6 +734,25 @@ const cutAndSave = async (vendorId, doc, cuts, userId, nextNumber) => {
 };
 
 /**
+ * The delivery date to save: the start of that day (shop timezone), or
+ * null. Refused before the order date.
+ * @param {string|null} day - 'YYYY-MM-DD'
+ * @param {Date} orderDate
+ * @returns {{ date: Date|null, result?: Object }}
+ */
+const resolveDeliveryDate = (day, orderDate) => {
+    try {
+        if (!day) return { date: null };
+        if (day < toDayString(orderDate, DEFAULT_TIMEZONE)) {
+            return { date: null, result: common.returnResult(false, 400, 'Delivery date cannot be before the order date.') };
+        }
+        return { date: startOfDay(day, DEFAULT_TIMEZONE) };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Saves a new order. Everything is checked against the masters as they are
  * now and every price / amount is worked out here (the screen's figures are
  * only a preview); a typed-over amount is kept as typed. Fabric from the
@@ -773,6 +792,8 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
         await orderProgressService.applyItemFlows(vendorId, built.items);
 
         const orderDate = new Date();
+        const delivery = resolveDeliveryDate(data.deliveryDate, orderDate);
+        if (delivery.result) return delivery.result;
         const nextNumber = isAuto
             ? () => orderNumberService.generateOrderNumber(vendorId, settings)
             : async () => common.returnResult(true, 200, 'Order number typed', { orderNumber: data.orderNumber });
@@ -783,6 +804,7 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
                 // Set by cutAndSave (nextNumber).
                 orderNumber: null,
                 orderDate,
+                deliveryDate: delivery.date,
                 customerId: customer.customer?._id ?? null,
                 customer: {
                     name: customer.customer?.name ?? null,
@@ -894,7 +916,7 @@ const checkOrderLimits = async (vendorId, companyMasterData) => {
 // ---------------------------------------------------------------------------
 
 const LIST_PROJECTION = Object.freeze({
-    orderNumber: 1, orderDate: 1, customer: 1, totalQuantity: 1, totalAmount: 1, status: 1, workStage: 1, deliveredQuantity: 1, createdAt: 1, updatedAt: 1
+    orderNumber: 1, orderDate: 1, deliveryDate: 1, customer: 1, totalQuantity: 1, totalAmount: 1, status: 1, workStage: 1, deliveredQuantity: 1, createdAt: 1, updatedAt: 1
 });
 // Each served by an index starting { vendorId, status }.
 const LIST_SORTS = Object.freeze({
@@ -1443,6 +1465,8 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                 if (resolved.result) return resolved.result;
                 const { features } = resolved;
                 const snapshot = buildOrderSnapshot(order);
+                const delivery = resolveDeliveryDate(data.deliveryDate, order.orderDate);
+                if (delivery.result) return delivery.result;
 
                 const customer = await resolveOrderCustomer(vendorId, data.customerId, features, snapshot.customer);
                 if (customer.result) return customer.result;
@@ -1463,6 +1487,7 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                         billNumber: customer.customer?.billNumber ?? null,
                         phoneNumber: customer.customer?.phoneNumber ?? null
                     },
+                    deliveryDate: delivery.date,
                     items: built.items,
                     totalQuantity: built.totalQuantity,
                     totalAmount: fromCents(built.totalCents),

@@ -19,3 +19,17 @@ export const startOfToday = () => {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 };
+
+/** A picked Date -> its local calendar day 'YYYY-MM-DD' (null stays null). */
+export const dateToDay = (date) => {
+  if (!date) return null;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+
+/** 'YYYY-MM-DD' -> a Date at local midnight (for a DatePicker), or null. */
+export const dayToDate = (day) => {
+  if (!day) return null;
+  const [y, m, d] = day.split('-').map(Number);
+  return y && m && d ? new Date(y, m - 1, d) : null;
+};

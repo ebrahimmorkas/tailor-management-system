@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { optionalDay } from './common/dayValidations.js';
 import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
@@ -259,7 +260,10 @@ const orderItem = Joi.object({
 const orderContentKeys = {
     customerId: encodedId('Customer').allow(null).default(null),
     items: list(orderItem, 'Clothes', ORDER_LIMITS.clothesMax, 'clothTypeId').min(1).required()
-        .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' })
+        .messages({ 'array.min': 'Select at least one cloth.', 'any.required': 'Select at least one cloth.' }),
+    // The day promised to the customer (optional); not before the order date
+    // - checked by the service.
+    deliveryDate: optionalDay('Delivery date')
 };
 
 export const createOrderSchema = Joi.object({

@@ -4,13 +4,15 @@ import Button from '../../../../components/common/Buttons/Button';
 import Badge from '../../../../components/common/Badge/Badge';
 import StatCard from '../../../../components/common/StatCard/StatCard';
 import Spinner from '../../../../components/common/Spinner/Spinner';
+import ProgressBar from '../../../../components/common/ProgressBar/ProgressBar';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
+import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { useAuth } from '../../login/hooks/useAuth';
-import { workLocationLabel } from '../../workMaster/constants/workLocation';
 import * as api from '../api/workAssignmentApi';
+import useAssignmentActions from '../hooks/useAssignmentActions';
 import {
-  ORDER_STAGES, PRIORITY_BADGE, priorityLabel, setLabel, formatDay, daysBetween, piecesText,
+  setLabel, formatDay, daysBetween, piecesText, isOutHouse,
 } from '../constants/workAssignment';
 
 const ADMIN = '/admin';
@@ -28,44 +30,52 @@ const Panel = ({ title, hint, action, children }) => (
   </section>
 );
 
-const LinkButton = ({ onClick, children }) => (
-  <button type="button" onClick={onClick} className="text-sm font-medium text-blue-600 hover:underline focus:outline-none focus:underline">{children}</button>
-);
-
 const Empty = ({ children }) => <p className="px-4 py-6 text-center text-sm text-gray-500">{children}</p>;
 
-// Ranked rows with one bar each (pieces with workers now), scaled to the
-// largest row. One series - the numbers are printed, the bar is the shape.
-const LoadList = ({ rows, nameOf, metaOf, onOpen }) => {
-  const most = Math.max(1, ...rows.map((r) => r.inHandPieces + r.notGivenPieces));
+const ASSIGNMENTS_URL = `${ADMIN}/work-assignments`;
+const WORKER_LIST_LIMIT = 50;
+
+// One worker's open work, loaded when their row is opened, each with a
+// one-tap Mark done.
+const WorkerWork = ({ workerId, reloadKey, canEdit, onMarkDone, onOpenOrder, onLoaded }) => {
+  const [state, setState] = useState({ status: 'loading', list: [], error: '' });
+  useEffect(() => {
+    const controller = new AbortController();
+    api.getAssignments({ workerId, workStatus: 'open', sortBy: 'dueSoon', page: 1, limit: WORKER_LIST_LIMIT }, controller.signal)
+      .then((data) => {
+        setState({ status: 'ready', list: data.assignments || [], error: '' });
+        onLoaded?.(data);
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') setState({ status: 'error', list: [], error: err.message || 'Could not load the work.' });
+      });
+    return () => controller.abort();
+    // onLoaded is a fresh function each render; reloading on it would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workerId, reloadKey]);
+
+  if (state.status === 'loading') return <div className="flex justify-center py-4"><Spinner size="sm" /></div>;
+  if (state.status === 'error') return <p className="px-4 py-3 text-sm text-red-600">{state.error}</p>;
+  if (state.list.length === 0) return <p className="px-4 py-3 text-sm text-gray-500">Nothing with this worker now.</p>;
   return (
-    <ul className="divide-y divide-gray-100">
-      {rows.map((row) => {
-        const total = row.inHandPieces + row.notGivenPieces;
+    <ul className="divide-y divide-gray-100 bg-gray-50/60">
+      {state.list.map((a) => {
+        const left = a.pieces - a.completedPieces;
+        const out = isOutHouse(a);
         return (
-          <li key={row._id}>
-            <button
-              type="button"
-              onClick={() => onOpen(row)}
-              className="group block w-full px-4 py-2.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
-              title={`${nameOf(row)}: ${row.inHandPieces} with workers, ${row.notGivenPieces} not handed over${row.overdue ? `, ${row.overdue} overdue` : ''}`}
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate text-sm font-medium text-gray-900 group-hover:text-blue-700">{nameOf(row)}</span>
-                <span className="shrink-0 text-sm tabular-nums text-gray-900">{row.inHandPieces} <span className="text-xs text-gray-500">in hand</span></span>
-              </div>
-              <div className="mt-1.5 flex h-2 overflow-hidden rounded-full bg-gray-100" aria-hidden="true">
-                <span className="h-full rounded-full bg-blue-600" style={{ width: `${(row.inHandPieces / most) * 100}%` }} />
-                {row.notGivenPieces > 0 && (
-                  <span className="ml-0.5 h-full rounded-full bg-blue-200" style={{ width: `${(row.notGivenPieces / most) * 100}%` }} />
-                )}
-              </div>
-              <p className="mt-1 text-xs text-gray-500">
-                {[metaOf?.(row), row.notGivenPieces ? `${row.notGivenPieces} not handed over` : '', total === 0 ? 'Nothing open' : '']
-                  .filter(Boolean).join(' · ')}
-                {row.overdue > 0 && <span className="font-semibold text-red-600"> · {row.overdue} overdue</span>}
-              </p>
+          <li key={a._id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 pl-8">
+            <button type="button" onClick={() => onOpenOrder(a.orderId)} className="min-w-0 text-left hover:underline focus:outline-none focus:underline">
+              <span className="block text-sm text-gray-900">
+                <span className="font-medium">{a.workName}</span> · {piecesText(left)} · Order <span className="font-mono">{a.orderNumber}</span>
+              </span>
+              <span className={`block text-xs ${a.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
+                {setLabel(a, true)}
+                {a.endDate ? ` · ${a.isOverdue ? 'late, was due' : 'due'} ${formatDay(a.endDate)}` : ''}
+              </span>
             </button>
+            {canEdit && a.workStatus === 'IN_PROGRESS' && (
+              <Button size="xs" variant="success" onClick={() => onMarkDone(a)}>{out ? 'Returned' : 'Mark done'}</Button>
+            )}
           </li>
         );
       })}
@@ -73,57 +83,60 @@ const LoadList = ({ rows, nameOf, metaOf, onOpen }) => {
   );
 };
 
-const Legend = () => (
-  <span className="flex items-center gap-3 text-xs text-gray-500">
-    <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-blue-600" aria-hidden="true" />With worker</span>
-    <span className="flex items-center gap-1"><span className="h-2 w-3 rounded-full bg-blue-200" aria-hidden="true" />Not handed over</span>
-  </span>
-);
-
-const WorkRow = ({ row, today, onOpen, showDue = true }) => {
-  const late = row.endDate && today ? daysBetween(row.endDate, today) : 0;
+// One order due for delivery: when, and how much of it is ready.
+const DueOrderRow = ({ order, today, onOpen }) => {
+  const daysLeft = daysBetween(today, order.deliveryDate);
+  let when = `in ${daysLeft} days`;
+  let tone = 'text-gray-600';
+  if (daysLeft < 0) { when = `${-daysLeft} day${daysLeft === -1 ? '' : 's'} late`; tone = 'font-semibold text-red-600'; }
+  else if (daysLeft === 0) { when = 'today'; tone = 'font-semibold text-amber-700'; }
+  else if (daysLeft === 1) when = 'tomorrow';
+  const ready = order.readyQuantity >= order.totalQuantity;
   return (
     <li>
-      <button type="button" onClick={() => onOpen(row)} className="block w-full px-4 py-2.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
-        <div className="flex items-start justify-between gap-2">
-          <p className="min-w-0 text-sm text-gray-900">
-            <span className="font-medium">{row.workerName}</span> · {row.workName}
-          </p>
-          <span className="shrink-0 text-sm tabular-nums text-gray-900">{piecesText(row.piecesLeft)}</span>
+      <button type="button" onClick={() => onOpen(order._id)} className="block w-full px-4 py-3 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
+        <div className="flex items-start justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block text-sm text-gray-900">
+              <span className="font-mono font-medium">{order.orderNumber}</span>{order.customerName ? ` · ${order.customerName}` : ''}
+            </span>
+            <span className={`block text-xs ${tone}`}>Deliver {when} · {formatDay(order.deliveryDate)}</span>
+          </span>
+          {ready && <Badge size="sm" variant="green">Ready</Badge>}
         </div>
-        <p className="text-xs text-gray-500">
-          Order <span className="font-mono">{row.orderNumber}</span> · {setLabel(row, true)}
-          {row.givenDate && ` · since ${formatDay(row.givenDate)}`}
-        </p>
-        {showDue && row.endDate && (
-          <p className={`text-xs ${row.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
-            {row.isOverdue ? `${late} day(s) late · due ${formatDay(row.endDate)}` : `Due ${formatDay(row.endDate)}`}
-            {row.priority !== 'NORMAL' && <Badge size="sm" variant={PRIORITY_BADGE[row.priority]} className="ml-2">{priorityLabel(row.priority)}</Badge>}
-          </p>
-        )}
+        <ProgressBar
+          className="mt-2"
+          value={order.readyQuantity}
+          max={order.totalQuantity}
+          size="sm"
+          color={ready ? 'green' : daysLeft < 0 ? 'red' : 'blue'}
+          showLabel
+          label={`${order.readyQuantity} of ${order.totalQuantity} ready`}
+        />
       </button>
     </li>
   );
 };
 
-const OrderRow = ({ order, onOpen, note }) => (
-  <li>
-    <button type="button" onClick={() => onOpen(order)} className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
-      <span className="min-w-0">
-        <span className="block text-sm text-gray-900"><span className="font-mono font-medium">{order.orderNumber}</span>{order.customerName ? ` · ${order.customerName}` : ''}</span>
-        <span className="block text-xs text-gray-500">Ordered {formatDay(order.orderDate)}</span>
-      </span>
-      <span className="shrink-0 text-xs text-gray-600">{note(order)}</span>
-    </button>
-  </li>
-);
-
-// The shop's work at a glance - for users who can see Work Assignment.
+// The shop's work at a glance - for users who can see Work Assignment:
+// four big numbers, the workers (open one to mark work done), and the
+// orders due soon.
 const WorkDashboard = () => {
   const navigate = useNavigate();
+  const toast = useToast();
+  const access = useModuleAccess('WORK_ASSIGNMENT');
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
+  const [openWorker, setOpenWorker] = useState('');
+  const [limits, setLimits] = useState({});
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
+  const work = useAssignmentActions({
+    can: access.can,
+    today: state.data?.today,
+    limits,
+    onChanged: reload,
+    onMessage: toast.success,
+  });
 
   useEffect(() => {
     const controller = new AbortController();
@@ -143,119 +156,103 @@ const WorkDashboard = () => {
   }
 
   const { data } = state;
-  const t = data.totals;
-  const assignmentsUrl = (params = {}) => `${ADMIN}/work-assignments?${new URLSearchParams(params).toString()}`;
-  const openOrderWork = (row) => navigate(`${ADMIN}/orders/${encodeURIComponent(row.orderId || row._id)}/work`);
-  const ordersByStage = (stage) => navigate(`${ADMIN}/orders?workStage=${stage}`);
+  const c = data.cards;
+  const openOrderWork = (orderId) => navigate(`${ADMIN}/orders/${encodeURIComponent(orderId)}/work`);
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-gray-500">Where your clothes are right now.</p>
+      <div className="flex justify-end">
         <Button size="sm" variant="ghost" onClick={reload} loading={state.status === 'refreshing'}>Refresh</Button>
       </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="With workers" value={t.inHandPieces} hint="pieces being worked on" tone="blue" onClick={() => navigate(assignmentsUrl({ workStatus: 'IN_PROGRESS' }))} />
-        <StatCard label="Out of the shop" value={t.outHousePieces} hint="pieces with out-house workers" tone={t.outHousePieces ? 'amber' : 'gray'} onClick={() => navigate(assignmentsUrl({ workStatus: 'IN_PROGRESS', workLocation: 'OUT_HOUSE' }))} />
-        <StatCard label="Overdue" value={t.overdue} hint="works past their end date" tone={t.overdue ? 'red' : 'gray'} onClick={() => navigate(assignmentsUrl({ overdue: '1', sortBy: 'dueSoon' }))} />
-        <StatCard label="Done this week" value={t.doneThisWeek} hint="works completed" tone="green" />
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {ORDER_STAGES.map((stage) => (
-          <StatCard
-            key={stage.value}
-            label={`Orders · ${stage.label}`}
-            value={data.stageCounts[stage.value] ?? 0}
-            onClick={() => ordersByStage(stage.value)}
-          />
-        ))}
+        <StatCard
+          label="Work to give"
+          value={c.ordersToGive}
+          hint={c.ordersToGive === 1 ? 'order has no work given' : 'orders have no work given'}
+          tone={c.ordersToGive ? 'amber' : 'gray'}
+          onClick={() => navigate(`${ADMIN}/orders?workStage=PENDING`)}
+        />
+        <StatCard
+          label="With workers"
+          value={c.piecesWithWorkers}
+          hint="pieces being worked on"
+          tone="blue"
+          onClick={() => navigate(`${ASSIGNMENTS_URL}?workStatus=open`)}
+        />
+        <StatCard
+          label="Late"
+          value={c.lateWorks}
+          hint="works past their due date"
+          tone={c.lateWorks ? 'red' : 'gray'}
+          onClick={() => navigate(`${ASSIGNMENTS_URL}?overdue=1&sortBy=dueSoon`)}
+        />
+        <StatCard
+          label="Ready to deliver"
+          value={c.readyOrders}
+          hint="orders ready for the customer"
+          tone={c.readyOrders ? 'green' : 'gray'}
+          onClick={() => navigate(`${ADMIN}/orders?workStage=READY`)}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel
-          title="Out of the shop"
-          hint="Who to collect from - longest out first."
-          action={data.outHouse.length > 0 && <LinkButton onClick={() => navigate(assignmentsUrl({ workStatus: 'IN_PROGRESS', workLocation: 'OUT_HOUSE', sortBy: 'oldest' }))}>See all</LinkButton>}
-        >
-          {data.outHouse.length === 0 ? <Empty>Nothing is with out-house workers.</Empty> : (
+        <Panel title="Workers" hint="Tap a worker to see their work and mark it done.">
+          {data.workers.length === 0 ? <Empty>No worker has work right now.</Empty> : (
             <ul className="divide-y divide-gray-100">
-              {data.outHouse.map((row) => <WorkRow key={row._id} row={row} today={data.today} onOpen={openOrderWork} />)}
+              {data.workers.map((w) => {
+                const isOpenRow = openWorker === w._id;
+                return (
+                  <li key={w._id}>
+                    <button
+                      type="button"
+                      onClick={() => setOpenWorker(isOpenRow ? '' : w._id)}
+                      aria-expanded={isOpenRow}
+                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium text-gray-900">
+                          <span className="mr-1 text-gray-400" aria-hidden="true">{isOpenRow ? '▾' : '▸'}</span>
+                          {w.workerName}
+                        </span>
+                        <span className="block text-xs text-gray-500">
+                          {w.works} work{w.works === 1 ? '' : 's'}
+                          {w.late > 0 && <span className="font-semibold text-red-600"> · {w.late} late</span>}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-lg font-semibold tabular-nums text-gray-900">{w.pieces}</span>
+                        <span className="block text-xs text-gray-500">pcs</span>
+                      </span>
+                    </button>
+                    {isOpenRow && (
+                      <WorkerWork
+                        workerId={w._id}
+                        reloadKey={reloadKey}
+                        canEdit={access.can('edit')}
+                        onMarkDone={(a) => work.openAction('receive', a)}
+                        onOpenOrder={openOrderWork}
+                        onLoaded={(result) => setLimits(result.limits || {})}
+                      />
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Panel>
 
-        <Panel
-          title="Overdue"
-          hint="Past their end date and not done."
-          action={data.overdue.length > 0 && <LinkButton onClick={() => navigate(assignmentsUrl({ overdue: '1', sortBy: 'dueSoon' }))}>See all</LinkButton>}
-        >
-          {data.overdue.length === 0 ? <Empty>Nothing is overdue.</Empty> : (
+        <Panel title="Orders to deliver" hint={`Late, and due in the next ${data.dueDays} days.`}>
+          {data.dueOrders.length === 0 ? (
+            <Empty>No orders due. Add a delivery date when taking an order to see it here.</Empty>
+          ) : (
             <ul className="divide-y divide-gray-100">
-              {data.overdue.map((row) => <WorkRow key={row._id} row={row} today={data.today} onOpen={openOrderWork} />)}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel title="Workers" hint="Pieces each worker has now. Busiest first." action={data.byWorker.length > 0 && <Legend />}>
-          {data.byWorker.length === 0 ? <Empty>No open work.</Empty> : (
-            <LoadList
-              rows={data.byWorker}
-              nameOf={(r) => r.workerName}
-              metaOf={(r) => (r.outHousePieces ? `${r.outHousePieces} out of the shop` : '')}
-              onOpen={(r) => navigate(assignmentsUrl({ workerId: r._id }))}
-            />
-          )}
-        </Panel>
-
-        <Panel title="Works" hint="Pieces in each work now." action={data.byWork.length > 0 && <Legend />}>
-          {data.byWork.length === 0 ? <Empty>No open work.</Empty> : (
-            <LoadList
-              rows={data.byWork}
-              nameOf={(r) => r.workName}
-              metaOf={(r) => workLocationLabel(r.workLocation)}
-              onOpen={(r) => navigate(assignmentsUrl({ workId: r._id }))}
-            />
-          )}
-        </Panel>
-
-        <Panel title="Urgent & high priority" hint="Not late yet - keep an eye on them.">
-          {data.urgent.length === 0 ? <Empty>No urgent or high-priority work.</Empty> : (
-            <ul className="divide-y divide-gray-100">
-              {data.urgent.map((row) => <WorkRow key={row._id} row={row} today={data.today} onOpen={openOrderWork} />)}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel
-          title="Ready to deliver"
-          hint="All work done - waiting for the customer."
-          action={data.readyOrders.length > 0 && <LinkButton onClick={() => ordersByStage('READY')}>See all</LinkButton>}
-        >
-          {data.readyOrders.length === 0 ? <Empty>No orders are ready.</Empty> : (
-            <ul className="divide-y divide-gray-100">
-              {data.readyOrders.map((o) => (
-                <OrderRow key={o._id} order={o} onOpen={openOrderWork} note={(order) => `${order.deliveredQuantity}/${order.totalQuantity} delivered`} />
-              ))}
-            </ul>
-          )}
-        </Panel>
-
-        <Panel
-          title="Work not given yet"
-          hint="Orders waiting for their first work - oldest first."
-          action={data.pendingOrders.length > 0 && <LinkButton onClick={() => ordersByStage('PENDING')}>See all</LinkButton>}
-        >
-          {data.pendingOrders.length === 0 ? <Empty>Every order has work given.</Empty> : (
-            <ul className="divide-y divide-gray-100">
-              {data.pendingOrders.map((o) => (
-                <OrderRow key={o._id} order={o} onOpen={openOrderWork} note={(order) => piecesText(order.totalQuantity)} />
-              ))}
+              {data.dueOrders.map((o) => <DueOrderRow key={o._id} order={o} today={data.today} onOpen={openOrderWork} />)}
             </ul>
           )}
         </Panel>
       </div>
+      {work.dialogs}
     </div>
   );
 };

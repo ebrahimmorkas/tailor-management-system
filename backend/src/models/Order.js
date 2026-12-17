@@ -173,6 +173,8 @@ const orderSchema = new mongoose.Schema({
         maxlength: ORDER_NUMBER_MAX_LENGTH
     },
     orderDate: { type: Date, required: true },
+    // The day promised to the customer (start of that day, shop timezone); optional.
+    deliveryDate: { type: Date, default: null },
     customerId: { type: mongoose.Types.ObjectId, ref: 'Customer', default: null },
     // The customer as they were at the time.
     customer: {
@@ -186,6 +188,8 @@ const orderSchema = new mongoose.Schema({
 
     // --- Work and delivery (services/workAssignmentService.js) ---------------
     workStage: { type: String, enum: ORDER_WORK_STAGE_VALUES, default: ORDER_WORK_STAGES.PENDING },
+    // Pieces ready or delivered (kept by orderProgressService.refreshOrderStage).
+    readyQuantity: { type: Number, min: 0, default: 0 },
     deliveredQuantity: { type: Number, min: 0, default: 0 },
     deliveredAt: { type: Date, default: null },
     deliveries: {
@@ -204,6 +208,8 @@ orderSchema.index({ vendorId: 1, status: 1, orderDate: -1 });
 orderSchema.index({ vendorId: 1, customerId: 1, orderDate: -1 });
 // Dashboard / orders list by work stage.
 orderSchema.index({ vendorId: 1, status: 1, workStage: 1, orderDate: -1 });
+// Dashboard: orders by delivery date.
+orderSchema.index({ vendorId: 1, status: 1, deliveryDate: 1 });
 // Orders list sorted by amount.
 orderSchema.index({ vendorId: 1, status: 1, totalAmount: -1 });
 

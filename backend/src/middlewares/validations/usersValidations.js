@@ -192,7 +192,7 @@ const permissions = Joi.array()
     });
 
 // Roles given to the user, each with its own expiry. May be empty (a user
-// with no access sees the No Access page).
+// with no access sees only the Dashboard and their own work).
 const roles = Joi.array()
     .items(Joi.object({
         roleId: encodedId('Role'),

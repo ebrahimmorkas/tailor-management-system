@@ -105,6 +105,20 @@ export const reassignAssignment = (assignmentId, workerId, note) =>
 
 export const getDashboard = (signal) => apiRequest(`${BASE}/get-dashboard`, { signal });
 
+/**
+ * The signed-in user's own dashboard (in-house and out-house work).
+ * @returns {Promise<{ today, cards: { works, piecesLeft, late, dueToday, doneToday, doneWeek, doneMonth },
+ *   work, totalWork, recentDone, workNames, limits }>}
+ */
+export const getMyDashboard = (signal) => apiRequest(`${MY_WORK}/get-my-dashboard`, { signal });
+
+/**
+ * One of the user's own works with what to make.
+ * @returns {Promise<{ assignment, orderDate, deliveryDate, steps,
+ *   set: { quantity, description, measurements, embroideries, makkhis, fabrics }|null }>}
+ */
+export const getMyWorkDetails = (assignmentId, signal) => apiRequest(`${MY_WORK}/get-my-work-details/${id(assignmentId)}`, { signal });
+
 /** @param {Object} params - { view: 'open'|'done', page, limit } */
 export const getMyWork = (params, signal) => apiRequest(`${MY_WORK}/get-my-work?${toQuery(params)}`, { signal });
 

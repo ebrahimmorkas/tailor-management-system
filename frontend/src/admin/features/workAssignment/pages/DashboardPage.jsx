@@ -6,11 +6,13 @@ import StatCard from '../../../../components/common/StatCard/StatCard';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import ProgressBar from '../../../../components/common/ProgressBar/ProgressBar';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
+import SegmentedControl from '../../../../components/common/SegmentedControl/SegmentedControl';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { useAuth } from '../../login/hooks/useAuth';
 import * as api from '../api/workAssignmentApi';
 import useAssignmentActions from '../hooks/useAssignmentActions';
+import MyDashboard from '../components/MyDashboard';
 import {
   setLabel, formatDay, daysBetween, piecesText, isOutHouse,
 } from '../constants/workAssignment';
@@ -257,53 +259,34 @@ const WorkDashboard = () => {
   );
 };
 
-// A staff user's own summary (My Work).
-const MyWorkSummary = () => {
-  const navigate = useNavigate();
-  const [summary, setSummary] = useState(null);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    api.getMyWork({ view: 'open', page: 1, limit: 1 }, controller.signal)
-      .then((data) => setSummary(data.summary))
-      .catch((err) => {
-        if (err?.name !== 'AbortError') setError(err.message || 'Could not load your work.');
-      });
-    return () => controller.abort();
-  }, []);
-  if (error) return <p className="text-sm text-red-600">{error}</p>;
-  if (!summary) return <div className="flex justify-center py-8"><Spinner /></div>;
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatCard label="My work - not started" value={summary.assigned} onClick={() => navigate(`${ADMIN}/my-work`)} />
-        <StatCard label="My work - in progress" value={summary.inProgress} tone="blue" onClick={() => navigate(`${ADMIN}/my-work`)} />
-        <StatCard label="My pieces left" value={summary.piecesLeft} tone={summary.piecesLeft ? 'amber' : 'gray'} onClick={() => navigate(`${ADMIN}/my-work`)} />
-      </div>
-    </div>
-  );
-};
+const VIEWS = [
+  { value: 'shop', label: 'Shop' },
+  { value: 'mine', label: 'My work' },
+];
 
 /**
- * Dashboard (/admin/dashboard): the shop's work for users who can see Work
- * Assignment; otherwise the user's own work (My Work); otherwise a welcome.
+ * Dashboard (/admin/dashboard), open to every signed-in user: their own work
+ * (My Work), and for users who can see Work Assignment also the shop's.
  */
 const DashboardPage = () => {
   const { user } = useAuth();
-  const workAccess = useModuleAccess('WORK_ASSIGNMENT');
-  const myWorkAccess = useModuleAccess('MY_WORK');
-  const canSeeWork = workAccess.can('view');
-  const canSeeMine = myWorkAccess.isAvailable;
+  const canSeeShop = useModuleAccess('WORK_ASSIGNMENT').can('view');
+  const canSeeMine = useModuleAccess('MY_WORK').isAvailable;
+  const [view, setView] = useState('shop');
+  const showShop = canSeeShop && (view === 'shop' || !canSeeMine);
   return (
     <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
-      <div>
-        <h1 className="text-xl font-semibold text-gray-900">Dashboard</h1>
-        {user?.name && <p className="text-sm text-gray-500">Welcome, {user.name}.</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold text-gray-900">Dashboard</h1>
+          {user?.name && <p className="text-sm text-gray-500">Welcome, {user.name}.</p>}
+        </div>
+        {canSeeShop && canSeeMine && <SegmentedControl ariaLabel="Show" size="md" options={VIEWS} value={view} onChange={setView} />}
       </div>
-      {canSeeMine && !canSeeWork && <MyWorkSummary />}
-      {canSeeWork && <WorkDashboard />}
-      {!canSeeWork && !canSeeMine && (
-        <EmptyState title="Nothing to show yet" description="Use the menu to open the sections you have access to." />
+      {showShop && <WorkDashboard />}
+      {!showShop && canSeeMine && <MyDashboard />}
+      {!showShop && !canSeeMine && (
+        <EmptyState title="Nothing to show yet" description="Your work will show here once the shop starts giving work in the system." />
       )}
     </div>
   );

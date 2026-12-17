@@ -20,11 +20,12 @@ import common from '../utils/common.js';
 
 // ---------------------------------------------------------------------------
 // Work assignment: after an order is taken, its pieces are given to workers
-// work by work (Cutting -> Stitching -> ...), following each cloth's flow -
-// which may be left (the screen warns first) - then handed to the customer.
+// work by work (Cutting -> Stitching -> ...), as each cloth's flow suggests,
+// then handed to the customer.
 //
-//   assign   - some pieces of one or more measurement sets, one work, one
-//              worker (the worker must have that work in Users)
+//   assign   - one work's pieces of one or more measurement sets, split
+//              between one or more workers (each must have that work in
+//              Users); the pieces are with them right away
 //   give     - handed over (in house) / given out (out house): givenDate
 //   receive  - pieces done (in house) / returned (out house), a few at a time
 //   cancel   - nothing done: cancelled; some done: closed at what was done
@@ -39,12 +40,10 @@ import common from '../utils/common.js';
 const TIMEZONE = DEFAULT_TIMEZONE;
 const MAX_ORDER_ASSIGNMENTS = 2000;
 const DASHBOARD_LIST_LIMIT = 50;
-const DASHBOARD_SHORT_LIST_LIMIT = 10;
 const FLOW_OPTIONS_LIMIT = 200;
 const WORKER_OPTIONS_LIMIT = 500;
 const ORDER_NOT_FOUND = 'Order not found.';
 const ASSIGNMENT_NOT_FOUND = 'Work assignment not found.';
-export const OUT_OF_ORDER_CODE = 'OUT_OF_ORDER';
 export const NOT_READY_CODE = 'NOT_READY';
 
 const LIST_PROJECTION = Object.freeze({ history: 0 });
@@ -265,7 +264,7 @@ const fetchFilterOptions = async (vendorId) => {
 const fetchOrderWork = async (vendorId, orderId) => {
     try {
         const order = await orderService.findLiveOrder(vendorId, orderId, {
-            orderNumber: 1, orderDate: 1, customer: 1, items: 1, totalQuantity: 1, status: 1, workStage: 1, deliveredQuantity: 1, deliveries: 1, deliveredAt: 1
+            orderNumber: 1, orderDate: 1, deliveryDate: 1, customer: 1, items: 1, totalQuantity: 1, status: 1, workStage: 1, deliveredQuantity: 1, deliveries: 1, deliveredAt: 1
         });
         if (!order) return common.returnResult(false, 404, ORDER_NOT_FOUND);
 
@@ -356,15 +355,16 @@ const flowShortfall = (set, workId, byWork, piecesAfter) => {
 };
 
 /**
- * Gives pieces of one or more sets of an order to one worker for one work.
- * Refused (409, code OUT_OF_ORDER, with the details) when the cloth's flow
- * has works before this one not done for those pieces - unless the user
- * confirmed (confirmOutOfOrder).
+ * Gives one work's pieces of an order to one or more workers in one go:
+ * each share is a worker and their pieces of each measurement set. The
+ * pieces are with the workers from givenDate (default today). The cloth's
+ * flow only suggests the order - work given early is noted in its history,
+ * never refused.
  * @param {Object} data - validated assignWorkSchema, ids decoded
  */
 const assignWork = async (vendorId, orderId, data, actor) => {
     try {
-        const { workId, workerId, lines, priority, startDate, endDate, instructions, handOver, givenDate, confirmOutOfOrder } = data;
+        const { workId, shares, priority, startDate, endDate, instructions, givenDate } = data;
         return await orderService.withOrderLock(vendorId, orderId, async () => {
             try {
                 const order = await orderService.findLiveOrder(vendorId, orderId, { orderNumber: 1, orderDate: 1, customer: 1, items: 1, status: 1 });
@@ -373,46 +373,52 @@ const assignWork = async (vendorId, orderId, data, actor) => {
 
                 const work = await WorkMaster.findOne({ _id: workId, vendorId, status: 'A' }, { name: 1, workLocation: 1 }).lean();
                 if (!work) return common.returnResult(false, 404, 'This work is no longer active. Pick another work.');
-                const worker = await findWorker(vendorId, workerId, work._id);
-                if (!worker) return common.returnResult(false, 404, `This worker is no longer active or no longer does ${work.name}. Pick another worker.`);
+                const workers = await User.find(
+                    { _id: { $in: shares.map((s) => s.workerId) }, vendorId, status: 'A', workIds: work._id },
+                    { name: 1 }
+                ).lean();
+                const workerById = new Map(workers.map((w) => [String(w._id), w]));
+                if (workerById.size !== shares.length) {
+                    return common.returnResult(false, 404, `A worker picked is no longer active or no longer does ${work.name}. Reload and pick again.`);
+                }
 
-                const given = handOver ? (toDate(givenDate) || today()) : null;
-                if (given && given < startOfDay(toDay(order.orderDate), TIMEZONE)) {
+                const given = toDate(givenDate) || today();
+                if (given > today()) return common.returnResult(false, 400, 'The given date cannot be in the future.');
+                if (given < startOfDay(toDay(order.orderDate), TIMEZONE)) {
                     return common.returnResult(false, 400, 'The given date cannot be before the order date.');
                 }
 
                 const setsByLine = new Map(orderProgressService.listOrderSets(order).map((set) => [set.lineKey, set]));
                 const counts = orderProgressService.countPieces(await orderProgressService.loadHoldingAssignments(vendorId, order._id));
-                const warnings = [];
+                // Pieces asked per set across every worker, checked against what is left.
+                const askedByLine = new Map();
                 const picked = [];
-                for (const line of lines) {
-                    const set = setsByLine.get(orderProgressService.lineKeyOf(line.clothTypeId, line.subTypeId, line.setKey));
-                    if (!set) return common.returnResult(false, 409, 'A measurement picked is no longer on the order. Reload the page.');
-                    const label = orderProgressService.setLabel(set.clothTypeName, set.subTypeName, set.setNumber);
-                    const byWork = counts.get(set.lineKey);
+                for (const entry of shares) {
+                    const worker = workerById.get(String(entry.workerId));
+                    for (const line of entry.lines) {
+                        const set = setsByLine.get(orderProgressService.lineKeyOf(line.clothTypeId, line.subTypeId, line.setKey));
+                        if (!set) return common.returnResult(false, 409, 'A measurement picked is no longer on the order. Reload the page.');
+                        askedByLine.set(set.lineKey, (askedByLine.get(set.lineKey) || 0) + line.pieces);
+                        picked.push({ set, worker, pieces: line.pieces });
+                    }
+                }
+                const earlyNotes = new Map();
+                for (const [lineKey, asked] of askedByLine) {
+                    const set = setsByLine.get(lineKey);
+                    const byWork = counts.get(lineKey);
                     const held = byWork?.get(String(work._id))?.held || 0;
                     const left = set.quantity - held;
-                    if (line.pieces > left) {
+                    if (asked > left) {
+                        const label = orderProgressService.setLabel(set.clothTypeName, set.subTypeName, set.setNumber);
                         return common.returnResult(false, 409, left > 0
-                            ? `${label}: only ${left} piece(s) are left to give for ${work.name}.`
+                            ? `${label}: only ${left} piece(s) are left to give for ${work.name}, but ${asked} were entered.`
                             : `${label}: every piece is already given for ${work.name}.`);
                     }
-                    const short = flowShortfall(set, work._id, byWork, held + line.pieces);
-                    if (short.length > 0) {
-                        warnings.push({
-                            field: 'outOfOrder',
-                            message: `${label}: ${short.map((step) => `${step.name} done for ${step.done} of ${held + line.pieces} piece(s)`).join(', ')}.`
-                        });
-                    }
-                    picked.push({ set, pieces: line.pieces });
-                }
-                if (warnings.length > 0 && !confirmOutOfOrder) {
-                    return common.returnResult(false, 409, `${work.name} comes later in the flow. Give it anyway?`, { code: OUT_OF_ORDER_CODE, warnings });
+                    if (flowShortfall(set, work._id, byWork, held + asked).length > 0) earlyNotes.set(lineKey, ' (before earlier steps were done)');
                 }
 
                 const now = new Date();
-                const priorityValue = priority;
-                const docs = picked.map(({ set, pieces }) => ({
+                const docs = picked.map(({ set, worker, pieces }) => ({
                     vendorId,
                     orderId: order._id,
                     orderNumber: order.orderNumber,
@@ -430,16 +436,16 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                     workerName: worker.name,
                     pieces,
                     completedPieces: 0,
-                    priority: priorityValue,
-                    priorityRank: WORK_PRIORITY_RANK[priorityValue],
+                    priority,
+                    priorityRank: WORK_PRIORITY_RANK[priority],
                     startDate: toDate(startDate),
                     endDate: toDate(endDate),
                     instructions,
-                    workStatus: given ? WORK_STATUSES.IN_PROGRESS : WORK_STATUSES.ASSIGNED,
+                    workStatus: WORK_STATUSES.IN_PROGRESS,
                     givenDate: given,
                     history: [
-                        historyEntry('ASSIGNED', actor, `${pieces} piece(s) to ${worker.name}${warnings.length ? ' (out of flow order)' : ''}`),
-                        ...(given ? [historyEntry('GIVEN', actor, `Given on ${toDay(given)}`)] : [])
+                        historyEntry('ASSIGNED', actor, `${pieces} piece(s) to ${worker.name}${earlyNotes.get(set.lineKey) || ''}`),
+                        historyEntry('GIVEN', actor, `Given on ${toDay(given)}`)
                     ],
                     status: 'A',
                     createdBy: actor._id || null,
@@ -448,8 +454,11 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                 }));
                 const created = await WorkAssignment.insertMany(docs);
                 await orderProgressService.refreshOrderStage(vendorId, order._id);
-                const total = picked.reduce((sum, entry) => sum + entry.pieces, 0);
-                return common.returnResult(true, 201, `${total} piece(s) given to ${worker.name} for ${work.name}.`, {
+                const perWorker = shares.map((entry) => {
+                    const total = entry.lines.reduce((sum, l) => sum + l.pieces, 0);
+                    return `${workerById.get(String(entry.workerId)).name} ${total} pc${total === 1 ? '' : 's'}`;
+                });
+                return common.returnResult(true, 201, `${work.name} given: ${perWorker.join(', ')}.`, {
                     assignmentIds: created.map((doc) => doc._id)
                 });
             } catch (err) {
@@ -946,116 +955,79 @@ const undoLastDelivery = async (vendorId, orderId, actor) => {
 // Dashboard: where are my clothes
 // ---------------------------------------------------------------------------
 
-const DASHBOARD_ROW = Object.freeze({
-    orderId: 1, orderNumber: 1, customerName: 1, clothTypeName: 1, subTypeName: 1, setNumber: 1,
-    workName: 1, workLocation: 1, workerId: 1, workerName: 1, pieces: 1, completedPieces: 1,
-    priority: 1, endDate: 1, givenDate: 1, workStatus: 1
-});
+// Orders shown by delivery date: late ones, and those due within this many days.
+const DASHBOARD_DUE_DAYS = 7;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * The shop at a glance, kept simple:
+ *   cards   - orders waiting for work, pieces with workers, late work,
+ *             orders ready to deliver
+ *   workers - each worker with the pieces they hold and how many are late
+ *   dueOrders - orders not delivered whose delivery date is past or within
+ *             DASHBOARD_DUE_DAYS, soonest first, with their ready pieces
+ */
 const fetchDashboard = async (vendorId) => {
     try {
         const vendor = new mongoose.Types.ObjectId(String(vendorId));
         const startOfToday = today();
-        const weekAgo = new Date(startOfToday.getTime() - 6 * 24 * 60 * 60 * 1000);
-        const open = { vendorId: vendor, status: 'A', workStatus: { $in: OPEN_WORK_STATUSES } };
+        const dueUntil = new Date(startOfToday.getTime() + (DASHBOARD_DUE_DAYS + 1) * DAY_MS);
         const left = { $subtract: ['$pieces', '$completedPieces'] };
-        const isOverdue = { $and: [{ $ne: ['$endDate', null] }, { $lt: ['$endDate', startOfToday] }] };
-        const orderRow = { orderNumber: 1, orderDate: 1, customer: 1, totalQuantity: 1, deliveredQuantity: 1, workStage: 1 };
+        const isLate = { $and: [{ $ne: ['$endDate', null] }, { $lt: ['$endDate', startOfToday] }] };
+        const dueRow = { orderNumber: 1, deliveryDate: 1, customer: 1, totalQuantity: 1, readyQuantity: 1, deliveredQuantity: 1, workStage: 1 };
 
-        const [stages, [facets], pendingOrders, readyOrders, doneThisWeek] = await Promise.all([
+        const [stages, workers, dueOrders] = await Promise.all([
             Order.aggregate([
                 { $match: { vendorId: vendor, status: 'A' } },
                 { $group: { _id: '$workStage', count: { $sum: 1 } } }
             ]),
             WorkAssignment.aggregate([
-                { $match: open },
+                { $match: { vendorId: vendor, status: 'A', workStatus: { $in: OPEN_WORK_STATUSES } } },
                 {
-                    $facet: {
-                        totals: [{
-                            $group: {
-                                _id: null,
-                                openAssignments: { $sum: 1 },
-                                notGivenPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.ASSIGNED] }, '$pieces', 0] } },
-                                inHandPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.IN_PROGRESS] }, left, 0] } },
-                                outHousePieces: {
-                                    $sum: {
-                                        $cond: [{ $and: [{ $eq: ['$workStatus', WORK_STATUSES.IN_PROGRESS] }, { $eq: ['$workLocation', WORK_LOCATIONS.OUT_HOUSE] }] }, left, 0]
-                                    }
-                                },
-                                overdue: { $sum: { $cond: [isOverdue, 1, 0] } },
-                                urgent: { $sum: { $cond: [{ $eq: ['$priority', 'URGENT'] }, 1, 0] } }
-                            }
-                        }],
-                        byWork: [
-                            {
-                                $group: {
-                                    _id: '$workId',
-                                    workName: { $last: '$workName' },
-                                    workLocation: { $last: '$workLocation' },
-                                    notGivenPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.ASSIGNED] }, '$pieces', 0] } },
-                                    inHandPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.IN_PROGRESS] }, left, 0] } },
-                                    overdue: { $sum: { $cond: [isOverdue, 1, 0] } }
-                                }
-                            },
-                            { $sort: { inHandPieces: -1, notGivenPieces: -1 } }
-                        ],
-                        byWorker: [
-                            {
-                                $group: {
-                                    _id: '$workerId',
-                                    workerName: { $last: '$workerName' },
-                                    openAssignments: { $sum: 1 },
-                                    notGivenPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.ASSIGNED] }, '$pieces', 0] } },
-                                    inHandPieces: { $sum: { $cond: [{ $eq: ['$workStatus', WORK_STATUSES.IN_PROGRESS] }, left, 0] } },
-                                    outHousePieces: {
-                                        $sum: {
-                                            $cond: [{ $and: [{ $eq: ['$workStatus', WORK_STATUSES.IN_PROGRESS] }, { $eq: ['$workLocation', WORK_LOCATIONS.OUT_HOUSE] }] }, left, 0]
-                                        }
-                                    },
-                                    overdue: { $sum: { $cond: [isOverdue, 1, 0] } }
-                                }
-                            },
-                            { $sort: { inHandPieces: -1, notGivenPieces: -1 } },
-                            { $limit: DASHBOARD_LIST_LIMIT }
-                        ],
-                        outHouse: [
-                            { $match: { workStatus: WORK_STATUSES.IN_PROGRESS, workLocation: WORK_LOCATIONS.OUT_HOUSE } },
-                            { $sort: { givenDate: 1, _id: 1 } },
-                            { $limit: DASHBOARD_LIST_LIMIT },
-                            { $project: DASHBOARD_ROW }
-                        ],
-                        overdue: [
-                            { $match: { endDate: { $ne: null, $lt: startOfToday } } },
-                            { $sort: { endDate: 1, priorityRank: -1 } },
-                            { $limit: DASHBOARD_SHORT_LIST_LIMIT * 2 },
-                            { $project: DASHBOARD_ROW }
-                        ],
-                        urgent: [
-                            { $match: { priority: { $in: ['URGENT', 'HIGH'] }, $or: [{ endDate: null }, { endDate: { $gte: startOfToday } }] } },
-                            { $sort: { priorityRank: -1, endDate: 1 } },
-                            { $limit: DASHBOARD_SHORT_LIST_LIMIT },
-                            { $project: DASHBOARD_ROW }
-                        ]
+                    $group: {
+                        _id: '$workerId',
+                        workerName: { $last: '$workerName' },
+                        pieces: { $sum: left },
+                        works: { $sum: 1 },
+                        late: { $sum: { $cond: [isLate, 1, 0] } }
                     }
-                }
+                },
+                { $sort: { late: -1, pieces: -1, workerName: 1 } },
+                { $limit: DASHBOARD_LIST_LIMIT }
             ]),
-            Order.find({ vendorId, status: 'A', workStage: ORDER_WORK_STAGES.PENDING }, orderRow).sort({ orderDate: 1 }).limit(DASHBOARD_SHORT_LIST_LIMIT).lean(),
-            Order.find({ vendorId, status: 'A', workStage: ORDER_WORK_STAGES.READY }, orderRow).sort({ orderDate: 1 }).limit(DASHBOARD_SHORT_LIST_LIMIT).lean(),
-            WorkAssignment.countDocuments({ vendorId, status: 'A', workStatus: WORK_STATUSES.COMPLETED, completedDate: { $gte: weekAgo } })
+            Order.find(
+                { vendorId, status: 'A', workStage: { $ne: ORDER_WORK_STAGES.DELIVERED }, deliveryDate: { $ne: null, $lt: dueUntil } },
+                dueRow
+            ).sort({ deliveryDate: 1, _id: 1 }).limit(DASHBOARD_LIST_LIMIT).lean()
         ]);
+
+        // Orders saved before ready pieces were kept get them worked out once.
+        for (const order of dueOrders) {
+            if (order.readyQuantity === undefined) {
+                await orderProgressService.refreshOrderStage(vendorId, order._id);
+                const fresh = await Order.findOne({ _id: order._id, vendorId }, { readyQuantity: 1 }).lean();
+                order.readyQuantity = fresh?.readyQuantity || 0;
+            }
+        }
 
         const stageCounts = Object.fromEntries(Object.values(ORDER_WORK_STAGES).map((stage) => [stage, 0]));
         stages.forEach((entry) => { stageCounts[entry._id || ORDER_WORK_STAGES.PENDING] += entry.count; });
+        const sumOf = (key) => workers.reduce((sum, w) => sum + w[key], 0);
+        // Totals over every worker, not only the listed ones.
+        const [totals] = workers.length < DASHBOARD_LIST_LIMIT ? [{ pieces: sumOf('pieces'), late: sumOf('late') }] : await WorkAssignment.aggregate([
+            { $match: { vendorId: vendor, status: 'A', workStatus: { $in: OPEN_WORK_STATUSES } } },
+            { $group: { _id: null, pieces: { $sum: left }, late: { $sum: { $cond: [isLate, 1, 0] } } } }
+        ]);
         return common.returnResult(true, 200, 'Dashboard fetched successfully', {
-            stageCounts,
-            totals: { ...(facets.totals[0] || { openAssignments: 0, notGivenPieces: 0, inHandPieces: 0, outHousePieces: 0, overdue: 0, urgent: 0 }), doneThisWeek },
-            byWork: facets.byWork,
-            byWorker: facets.byWorker,
-            outHouse: facets.outHouse,
-            overdue: facets.overdue,
-            urgent: facets.urgent,
-            pendingOrders,
-            readyOrders
+            cards: {
+                ordersToGive: stageCounts[ORDER_WORK_STAGES.PENDING],
+                piecesWithWorkers: totals?.pieces || 0,
+                lateWorks: totals?.late || 0,
+                readyOrders: stageCounts[ORDER_WORK_STAGES.READY]
+            },
+            workers,
+            dueOrders,
+            dueDays: DASHBOARD_DUE_DAYS
         });
     } catch (err) {
         throw err;

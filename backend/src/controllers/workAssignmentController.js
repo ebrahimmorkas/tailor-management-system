@@ -176,6 +176,7 @@ const formatOrderWork = ({ order, sets, assignments, flows, works }, today) => {
                 _id: common.encodeId(order._id),
                 orderNumber: order.orderNumber,
                 orderDate: toDay(order.orderDate),
+                deliveryDate: toDay(order.deliveryDate),
                 customer: {
                     name: order.customer?.name ?? null,
                     billNumber: order.customer?.billNumber ?? null,
@@ -303,10 +304,16 @@ const assignWork = async (req, res) => {
     try {
         const orderId = common.tryDecodeId(req.params.orderId);
         const workId = common.tryDecodeId(req.body.workId);
-        const workerId = common.tryDecodeId(req.body.workerId);
-        const lines = decodeLines(req.body.lines);
-        if (!orderId || !workId || !workerId || !lines) return common.sendError(res, 400, INVALID_REQUEST);
-        const result = await workAssignmentService.assignWork(req.vendorId, orderId, { ...req.body, workId, workerId, lines }, actorOf(req));
+        const shares = req.body.shares.map((entry) => ({
+            workerId: common.tryDecodeId(entry.workerId),
+            lines: decodeLines(entry.lines)
+        }));
+        if (!orderId || !workId || shares.some((entry) => !entry.workerId || !entry.lines)) return common.sendError(res, 400, INVALID_REQUEST);
+        // Two encodings of one worker would slip past the schema's unique check.
+        if (new Set(shares.map((entry) => String(entry.workerId))).size !== shares.length) {
+            return common.sendError(res, 400, 'The same worker is picked twice.');
+        }
+        const result = await workAssignmentService.assignWork(req.vendorId, orderId, { ...req.body, workId, shares }, actorOf(req));
         if (!result.isSuccess) return sendResultError(res, result);
         return common.sendSuccess(res, result.statusCode, result.message, {
             assignmentIds: result.meta.assignmentIds.map((id) => common.encodeId(id))
@@ -414,40 +421,17 @@ const undoReceiptAction = async (vendorId, id, body, actor) => {
 
 // --- Dashboard ----------------------------------------------------------------
 
-const formatDashboardRow = (row, today) => {
-    try {
-        return {
-            _id: common.encodeId(row._id),
-            orderId: common.encodeId(row.orderId),
-            orderNumber: row.orderNumber,
-            customerName: row.customerName || null,
-            clothTypeName: row.clothTypeName,
-            subTypeName: row.subTypeName || null,
-            setNumber: row.setNumber,
-            workName: row.workName,
-            workLocation: row.workLocation,
-            workerName: row.workerName,
-            piecesLeft: row.pieces - (row.completedPieces || 0),
-            pieces: row.pieces,
-            priority: row.priority,
-            workStatus: row.workStatus,
-            givenDate: toDay(row.givenDate),
-            endDate: toDay(row.endDate),
-            isOverdue: isOverdue(row, today)
-        };
-    } catch (err) {
-        throw err;
-    }
-};
-
-const formatDashboardOrder = (order) => {
+// An order due for delivery, with how late it is (negative = days left).
+const formatDueOrder = (order) => {
     try {
         return {
             _id: common.encodeId(order._id),
             orderNumber: order.orderNumber,
-            orderDate: toDay(order.orderDate),
             customerName: order.customer?.name ?? null,
+            customerPhone: order.customer?.phoneNumber ?? null,
+            deliveryDate: toDay(order.deliveryDate),
             totalQuantity: order.totalQuantity,
+            readyQuantity: order.readyQuantity || 0,
             deliveredQuantity: order.deliveredQuantity || 0,
             workStage: order.workStage || 'PENDING'
         };
@@ -460,19 +444,13 @@ const getDashboard = async (req, res) => {
     try {
         const result = await workAssignmentService.fetchDashboard(req.vendorId);
         if (!result.isSuccess) return common.sendError(res, result.statusCode, result.message);
-        const today = todayOf();
         const data = result.meta;
         return common.sendSuccess(res, result.statusCode, result.message, {
-            today,
-            stageCounts: data.stageCounts,
-            totals: { ...data.totals, _id: undefined },
-            byWork: data.byWork.map((w) => ({ ...w, _id: common.encodeId(w._id) })),
-            byWorker: data.byWorker.map((w) => ({ ...w, _id: common.encodeId(w._id) })),
-            outHouse: data.outHouse.map((row) => formatDashboardRow(row, today)),
-            overdue: data.overdue.map((row) => formatDashboardRow(row, today)),
-            urgent: data.urgent.map((row) => formatDashboardRow(row, today)),
-            pendingOrders: data.pendingOrders.map(formatDashboardOrder),
-            readyOrders: data.readyOrders.map(formatDashboardOrder)
+            today: todayOf(),
+            cards: data.cards,
+            workers: data.workers.map((w) => ({ ...w, _id: common.encodeId(w._id) })),
+            dueOrders: data.dueOrders.map(formatDueOrder),
+            dueDays: data.dueDays
         });
     } catch (error) {
         logger.logException('workAssignmentController: getDashboard - Exception while fetching dashboard', { error });

@@ -259,20 +259,39 @@ const computeStage = (order, counts, hasAssignments) => {
 };
 
 /**
- * Works the order's stage out again and saves it when it changed.
+ * Pieces of the order that are through: per set, its ready pieces or its
+ * delivered pieces, whichever is more (never above the set's quantity).
+ */
+const computeReadyQuantity = (order, counts) => {
+    try {
+        const delivered = countDelivered(order);
+        return listOrderSets(order).reduce((sum, set) => sum + Math.min(
+            set.quantity,
+            Math.max(readyPiecesOf(set, counts.get(set.lineKey)), delivered.get(set.lineKey) || 0)
+        ), 0);
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Works the order's stage and ready pieces out again and saves them when
+ * they changed.
  * @returns {Promise<string|null>} the stage, or null when the order is gone
  */
 const refreshOrderStage = async (vendorId, orderId) => {
     try {
         const order = await Order.findOne(
             { _id: orderId, vendorId, status: { $in: LIVE_STATUSES } },
-            { items: 1, totalQuantity: 1, deliveredQuantity: 1, workStage: 1, 'deliveries.lines': 1 }
+            { items: 1, totalQuantity: 1, deliveredQuantity: 1, workStage: 1, readyQuantity: 1, 'deliveries.lines': 1 }
         ).lean();
         if (!order) return null;
         const assignments = await loadHoldingAssignments(vendorId, orderId);
-        const stage = computeStage(order, countPieces(assignments), assignments.length > 0);
-        if (stage !== order.workStage) {
-            await Order.updateOne({ _id: orderId, vendorId }, { $set: { workStage: stage } }, { timestamps: false });
+        const counts = countPieces(assignments);
+        const stage = computeStage(order, counts, assignments.length > 0);
+        const readyQuantity = computeReadyQuantity(order, counts);
+        if (stage !== order.workStage || readyQuantity !== order.readyQuantity) {
+            await Order.updateOne({ _id: orderId, vendorId }, { $set: { workStage: stage, readyQuantity } }, { timestamps: false });
         }
         return stage;
     } catch (err) {

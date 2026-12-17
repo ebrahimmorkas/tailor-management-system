@@ -1,6 +1,7 @@
 import Joi from 'joi';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { encodedId } from './common/encodedIdValidations.js';
+import { optionalDay } from './common/dayValidations.js';
 import { setKeyField, ORDER_LIMITS } from './orderValidations.js';
 import {
     WORK_STATUS_VALUES,
@@ -18,12 +19,11 @@ export const ASSIGNMENT_PAGE_SIZE_DEFAULT = 20;
 export const ASSIGNMENT_PAGE_SIZE_MAX = 100;
 // Sets one assign / deliver request may cover (every set of a big order).
 export const ASSIGN_LINES_MAX = 500;
+// Workers one give-work request may split the pieces between.
+export const ASSIGN_WORKERS_MAX = 50;
 const SEARCH_MAX_LENGTH = 100;
 const RAW_TEXT_MAX_LENGTH = 3000;
 const PAGE_MAX = 100000;
-const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const EARLIEST_DAY = '2000-01-01';
-const LATEST_DAY = '2100-12-31';
 
 // What the screens show for each limit (one source of truth).
 export const WORK_ASSIGNMENT_LIMITS = Object.freeze({
@@ -32,30 +32,6 @@ export const WORK_ASSIGNMENT_LIMITS = Object.freeze({
     deliveryNoteMaxLength: DELIVERY_NOTE_MAX_LENGTH,
     piecesMax: ORDER_LIMITS.quantityMax
 });
-
-// A calendar day 'YYYY-MM-DD' that really exists (no 31 Feb), between
-// EARLIEST_DAY and LATEST_DAY.
-const day = (label) => Joi.string()
-    .trim()
-    .pattern(DAY_PATTERN)
-    .custom((value, helpers) => {
-        const [y, m, d] = value.split('-').map(Number);
-        const date = new Date(Date.UTC(y, m - 1, d));
-        if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return helpers.error('day.invalid');
-        if (value < EARLIEST_DAY || value > LATEST_DAY) return helpers.error('day.range');
-        return value;
-    })
-    .label(label)
-    .messages({
-        'string.base': '{{#label}} must be a date.',
-        'string.empty': '{{#label}} is required.',
-        'string.pattern.base': '{{#label}} must be a date (YYYY-MM-DD).',
-        'day.invalid': '{{#label}} is not a real date.',
-        'day.range': `{{#label}} must be between ${EARLIEST_DAY} and ${LATEST_DAY}.`,
-        'any.required': '{{#label}} is required.'
-    });
-
-const optionalDay = (label) => day(label).allow(null, '').empty(['', null]).default(null);
 
 // Optional free text, never markup or invisible characters; empty = null.
 const optionalText = (label, maxLength) => Joi.string()
@@ -171,18 +147,35 @@ const planningKeys = {
     instructions
 };
 
-// POST /assign-work/:orderId
+// One worker's share in a give-work request: the worker and their pieces
+// of each measurement.
+const share = Joi.object({
+    workerId: encodedId('Worker').required(),
+    lines: lines('Measurements', ASSIGN_LINES_MAX)
+});
+
+// POST /assign-work/:orderId - one work, its pieces split between one or
+// more workers in one go. The pieces are with the workers from givenDate
+// (default today). The flow only suggests the order: nothing is refused for
+// coming early.
 export const assignWorkSchema = Joi.object({
     workId: encodedId('Work').required(),
-    workerId: encodedId('Worker').required(),
-    lines: lines('Measurements', ASSIGN_LINES_MAX),
+    shares: Joi.array()
+        .items(share)
+        .min(1)
+        .max(ASSIGN_WORKERS_MAX)
+        .unique('workerId')
+        .required()
+        .label('Workers')
+        .messages({
+            'array.base': '{{#label}} must be a list.',
+            'array.min': 'Pick at least one worker.',
+            'array.max': `At most ${ASSIGN_WORKERS_MAX} workers at once.`,
+            'array.unique': 'The same worker is picked twice.',
+            'any.required': 'Pick at least one worker.'
+        }),
     ...planningKeys,
-    // Handed over / given out right away, on givenDate (default today).
-    handOver: Joi.boolean().default(false).label('Hand over now')
-        .messages({ 'boolean.base': '{{#label}} must be true or false.' }),
-    givenDate: Joi.when('handOver', { is: true, then: optionalDay('Given date'), otherwise: Joi.any().strip() }),
-    // The user saw the "comes later in the flow" warning and goes ahead.
-    confirmOutOfOrder: confirmFlag('Confirm out of order')
+    givenDate: optionalDay('Given date')
 }).custom(endNotBeforeStart).messages(DATES_ORDER_MESSAGE);
 
 // PATCH /set-item-flow/:orderId - flowId null = no flow.

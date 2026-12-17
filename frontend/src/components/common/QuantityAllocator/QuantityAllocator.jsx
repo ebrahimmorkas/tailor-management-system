@@ -1,4 +1,5 @@
 import Checkbox from '../Checkbox/Checkbox';
+import { splitEvenly, allocatedTotal } from './allocation';
 
 const digitsOnly = (text, maxLength) => String(text ?? '').replace(/\D/g, '').slice(0, maxLength);
 
@@ -24,6 +25,9 @@ const digitsOnly = (text, maxLength) => String(text ?? '').replace(/\D/g, '').sl
  * @param {string} [props.error] - for the list as a whole
  * @param {boolean} [props.disabled]
  * @param {string} [props.emptyText]
+ * @param {number} [props.total] - one amount shared by every row (e.g. 10
+ *   pieces split between workers): ticking / unticking a row shares it out
+ *   evenly again between the ticked rows, and the footer shows what is left
  */
 const QuantityAllocator = ({
   id,
@@ -38,10 +42,13 @@ const QuantityAllocator = ({
   error = '',
   disabled = false,
   emptyText = 'Nothing to pick.',
+  total,
 }) => {
+  const shared = Number.isFinite(total);
   const pickable = items.filter((item) => item.max > 0);
   const pickedCount = pickable.filter((item) => value[item.key] !== undefined).length;
-  const total = Object.entries(value).reduce((sum, [, text]) => sum + (Number(text) || 0), 0);
+  const sum = allocatedTotal(value);
+  const remaining = shared ? total - sum : 0;
   const allPicked = pickable.length > 0 && pickedCount === pickable.length;
 
   const setRow = (key, text) => {
@@ -51,8 +58,21 @@ const QuantityAllocator = ({
     onChange(next);
   };
 
+  // Shared total: the ticked rows (in list order) split it evenly.
+  const resplit = (keys) => onChange(splitEvenly(total, pickable.filter((item) => keys.includes(item.key)).map((item) => item.key)));
+
+  const toggleRow = (item, checked) => {
+    if (!shared) {
+      setRow(item.key, checked ? String(item.max) : null);
+      return;
+    }
+    const keys = Object.keys(value).filter((key) => key !== item.key);
+    resplit(checked ? [...keys, item.key] : keys);
+  };
+
   const toggleAll = () => {
     if (allPicked) onChange({});
+    else if (shared) resplit(pickable.map((item) => item.key));
     else onChange(Object.fromEntries(pickable.map((item) => [item.key, value[item.key] ?? String(item.max)])));
   };
 
@@ -101,7 +121,7 @@ const QuantityAllocator = ({
                       disabled={disabled || blocked}
                       label={item.label}
                       description={blocked ? item.disabledReason : item.sublabel}
-                      onChange={(e) => setRow(item.key, e.target.checked ? String(item.max) : null)}
+                      onChange={(e) => toggleRow(item, e.target.checked)}
                     />
                   </div>
                   {!blocked && (
@@ -125,7 +145,8 @@ const QuantityAllocator = ({
                         }}
                         className={`w-20 rounded-lg border px-2 py-1.5 text-right text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500 ${rowError ? 'border-red-400' : 'border-gray-300'}`}
                       />
-                      <span className="whitespace-nowrap text-xs text-gray-500">of {item.max} {unit}</span>
+                      {!shared && <span className="whitespace-nowrap text-xs text-gray-500">of {item.max} {unit}</span>}
+                      {shared && <span className="whitespace-nowrap text-xs text-gray-500">{unit}</span>}
                     </div>
                   )}
                 </div>
@@ -137,7 +158,13 @@ const QuantityAllocator = ({
       )}
 
       <div className="flex items-center justify-between text-xs text-gray-500">
-        <span aria-live="polite">{pickedCount} picked · {total} {unit} in all</span>
+        {shared ? (
+          <span aria-live="polite" className={remaining < 0 ? 'font-semibold text-red-600' : remaining === 0 ? 'font-medium text-green-700' : ''}>
+            {sum} of {total} {unit} given · {remaining < 0 ? `${-remaining} too many` : `${remaining} left`}
+          </span>
+        ) : (
+          <span aria-live="polite">{pickedCount} picked · {sum} {unit} in all</span>
+        )}
       </div>
       {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
     </div>

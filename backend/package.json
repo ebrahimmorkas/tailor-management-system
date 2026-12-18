@@ -9,7 +9,7 @@
     "seed:website-master": "node seeds/seedWebsiteMaster.js",
     "seed:modules": "node seeds/seedModuleMaster.js",
     "seed:vendor": "node seeds/seedVendor.js",
-    "seed:dev": "npm run seed:website-master && npm run migrate:users-module && npm run migrate:remove-add-customer && npm run migrate:remove-designation-master && npm run seed:modules && npm run seed:vendor -- --domain=localhost --name=\"Demo Tailors\" && npm run migrate:precedence && npm run migrate:measurement-codes && npm run migrate:prices && npm run migrate:work-assignment && npm run migrate:embroidery-type",
+    "seed:dev": "npm run seed:website-master && npm run migrate:users-module && npm run migrate:remove-add-customer && npm run migrate:remove-designation-master && npm run seed:modules && npm run seed:vendor -- --domain=localhost --name=\"Demo Tailors\" && npm run migrate:precedence && npm run migrate:measurement-codes && npm run migrate:prices && npm run migrate:work-assignment && npm run migrate:embroidery-type && npm run migrate:customer-measurements",
     "seed:user": "node seeds/seedUser.js",
     "migrate:precedence": "node migrations/backfillPrecedence.js",
     "migrate:users-module": "node migrations/migrateUsersModule.js",
@@ -19,6 +19,7 @@
     "migrate:remove-designation-master": "node migrations/removeDesignationMaster.js",
     "migrate:work-assignment": "node migrations/workAssignmentSetup.js",
     "migrate:embroidery-type": "node migrations/embroideryTypeIndex.js",
+    "migrate:customer-measurements": "node migrations/customerMeasurementsFromOrders.js",
     "storage:credentials": "node scripts/manageVendorStorageCredentials.js"
   },
   "keywords": [],

@@ -189,6 +189,7 @@ const MeasurementSet = memo(({
   loadRolls,
   getRollUsage,
   onCopy,
+  renderSetExtra,
   idPrefix,
 }) => {
   const setId = set.id;
@@ -228,6 +229,8 @@ const MeasurementSet = memo(({
           className="w-full min-w-0"
         />
       </div>
+
+      {renderSetExtra?.(typeId, blockKey, set, index, idPrefix)}
 
       <div>
         <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -364,6 +367,7 @@ const OrderItemBlock = memo(({
   onAddSet,
   onRemoveSet,
   onCopySet,
+  renderSetExtra,
   revealSetIds,
   idPrefix,
 }) => {
@@ -433,6 +437,7 @@ const OrderItemBlock = memo(({
         loadRolls={loadRolls}
         getRollUsage={getRollUsage}
         onCopy={onCopySet}
+        renderSetExtra={renderSetExtra}
         idPrefix={`${idPrefix}-${set.id}`}
       />
     ),
@@ -534,6 +539,8 @@ OrderItemBlock.displayName = 'OrderItemBlock';
  * @param {Function} props.onAddSet - (typeId, blockKey, set) => void
  * @param {Function} props.onRemoveSet - (typeId, blockKey, setId, label) => void
  * @param {Function} props.onCopySet - (typeId, blockKey, targetSetId, sourceSetId) => void
+ * @param {(typeId, blockKey, set, index, idPrefix) => React.ReactNode} [props.renderSetExtra] -
+ *   extra content at the top of each measurement (keep it stable: useCallback)
  * @param {{ blockKeys: string[], setIds: string[] }} [props.reveal] - sub types and
  *   measurements to open (a new object each time it is asked for)
  */
@@ -564,6 +571,7 @@ const ClothSection = ({
   onAddSet,
   onRemoveSet,
   onCopySet,
+  renderSetExtra,
   reveal,
 }) => {
   const typeId = clothType._id;
@@ -614,6 +622,7 @@ const ClothSection = ({
     onAddSet,
     onRemoveSet,
     onCopySet,
+    renderSetExtra,
     revealSetIds: reveal?.setIds,
     idPrefix: `${idPrefix}-${blockKey}`,
   });

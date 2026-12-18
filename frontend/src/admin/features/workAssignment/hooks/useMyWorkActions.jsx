@@ -52,11 +52,23 @@ const useMyWorkActions = ({ limits, onChanged }) => {
             onDone={(message) => {
               toast.success(message);
               setCompleting(null);
+              setDetailsId(null);
               onChanged();
             }}
           />
         )}
-        {detailsId && <MyWorkDetailsModal assignmentId={detailsId} onClose={() => setDetailsId(null)} />}
+        {detailsId && !completing && (
+          <MyWorkDetailsModal
+            assignmentId={detailsId}
+            busy={busyId === detailsId}
+            onClose={() => setDetailsId(null)}
+            onStart={async (assignment) => {
+              await start(assignment);
+              setDetailsId(null);
+            }}
+            onComplete={setCompleting}
+          />
+        )}
       </>
     ),
   };

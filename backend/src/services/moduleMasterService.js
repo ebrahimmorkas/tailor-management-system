@@ -74,6 +74,7 @@ const isAssignmentActive = (assignment, now = new Date()) => {
 const MODULE_FEATURE_FLAG = {
     MEASUREMENT_MASTER: 'isMeasurementMasterFeatureOn',
     CUSTOMERS: 'isCustomersModuleFeatureOn',
+    CUSTOMER_MEASUREMENTS: 'isCustomerMeasurementsFeatureOn',
     TYPES_OF_CLOTHES: 'isTypesOfClothesFeatureOn',
     ROLE_MASTER: 'isRoleMasterFeatureOn',
     EMBROIDERY_MASTER: 'isEmbroideryMasterFeatureOn',
@@ -83,7 +84,8 @@ const MODULE_FEATURE_FLAG = {
     FABRIC_STOCK: 'isFabricMasterFeatureOn',
     FLOW_MASTER: 'isFlowMasterFeatureOn',
     WORK_MASTER: 'isWorkMasterFeatureOn',
-    ORDERS: 'isOrderFeatureOn'
+    ORDERS: 'isOrderFeatureOn',
+    AUDIT_TRAIL: 'isAuditTrailFeatureOn'
 };
 
 // Flags that gate only WRITING in a module - reading it never depends on
@@ -98,7 +100,12 @@ const MODULE_WRITE_FLAG = {
 // CompanyMaster flag is off. Fabric Stock: with Fabric Master off for the
 // vendor, stock is not tracked at all (shown as unlimited), so there is
 // nothing to open.
-const MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF = new Set(['FABRIC_STOCK']);
+// Audit Trail: nothing is recorded while the vendor's flag is off.
+const MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF = new Set(['FABRIC_STOCK', 'AUDIT_TRAIL']);
+
+// Modules only the vendor's owner opens: never offered in roles, never
+// listed for staff.
+const OWNER_ONLY_MODULES = new Set(['AUDIT_TRAIL']);
 
 // Modules that only make sense while other modules are open too: Fabric
 // Stock needs Fabric Master (assigned, and switched on platform-wide); Work
@@ -195,7 +202,8 @@ const fetchModuleIndex = async (companyMasterData, websiteMasterData) => {
         if (!visibleResult.isSuccess) return { error: visibleResult };
 
         const modulesById = new Map(allResult.meta.modules.map((module) => [String(module._id), module]));
-        const assignable = visibleResult.meta.modules.filter((module) => (module.availablePermissions || []).length > 0);
+        const assignable = visibleResult.meta.modules
+            .filter((module) => (module.availablePermissions || []).length > 0 && !OWNER_ONLY_MODULES.has(module.code));
         return {
             modulesById,
             assignableByCode: new Map(assignable.map((module) => [module.code, module])),
@@ -223,6 +231,7 @@ const fetchAssignedModulesForVendor = async (companyMasterData, websiteMasterDat
         }
 
         const modules = result.meta.modules
+            .filter((module) => !staffPermissions || !OWNER_ONLY_MODULES.has(module.code))
             .map((module) => {
                 const offered = module.availablePermissions || [];
                 const permissions = staffPermissions && offered.length > 0
@@ -255,6 +264,7 @@ export default {
     MODULE_FEATURE_FLAG,
     MODULE_WRITE_FLAG,
     MODULE_HIDDEN_WHEN_VENDOR_FLAG_OFF,
+    OWNER_ONLY_MODULES,
     MODULE_REQUIRES_MODULES,
     getModuleFeatureFlags,
     isModuleFeatureEnabled,

@@ -136,6 +136,9 @@ const share = Joi.object({
 // refused for coming early.
 export const assignWorkSchema = Joi.object({
     workId: encodedId('Work').required(),
+    // Moving pieces on from this work (dashboard): an Out House one's pieces
+    // still out are taken as returned first.
+    fromWorkId: encodedId('Previous work').allow(null).default(null),
     shares: Joi.array()
         .items(share)
         .min(1)

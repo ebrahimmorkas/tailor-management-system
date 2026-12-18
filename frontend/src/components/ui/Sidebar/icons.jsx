@@ -214,6 +214,16 @@ export const MeasurementsIcon = (props) => (
   </svg>
 );
 
+// A person with a ruler - each customer's saved measurements.
+export const CustomerMeasurementsIcon = (props) => (
+  <svg {...base} {...props}>
+    <circle cx="8" cy="7" r="3" />
+    <path d="M3 20v-1a5 5 0 0 1 8-4" />
+    <path d="M14 21l7-7-3-3-7 7v3z" />
+    <path d="M16 16l1 1M18 14l1 1" />
+  </svg>
+);
+
 // A shirt - the Types of Clothes module.
 export const ClothesIcon = (props) => (
   <svg {...base} {...props}>
@@ -312,5 +322,16 @@ export const MyWorkIcon = (props) => (
   <svg {...base} {...props}>
     <path d="M9 6.75h10.5M9 12h10.5M9 17.25h10.5" />
     <path d="M3.75 6.5l1 1 2-2M3.75 11.75l1 1 2-2M3.75 17l1 1 2-2" />
+  </svg>
+);
+
+// A clipboard with a clock - the Audit Trail (who did what, when).
+export const AuditTrailIcon = (props) => (
+  <svg {...base} {...props}>
+    <path d="M9 4.5H7.5A1.5 1.5 0 006 6v13.5A1.5 1.5 0 007.5 21H11" />
+    <path d="M15 4.5h1.5A1.5 1.5 0 0118 6v3" />
+    <rect x="9" y="3" width="6" height="3" rx="1" />
+    <circle cx="16.5" cy="16.5" r="4.5" />
+    <path d="M16.5 14.25v2.25l1.5 1" />
   </svg>
 );

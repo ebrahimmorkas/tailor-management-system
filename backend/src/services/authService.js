@@ -268,15 +268,19 @@ const refreshAccessToken = async (incomingRefreshToken, deviceMeta, vendorId) =>
     }
 };
 
+const LOGOUT_USER_PROJECTION = { name: 1, email: 1, role: 1, vendorId: 1 };
+
 const logoutUser = async (incomingRefreshToken) => {
     try {
         if (!incomingRefreshToken) {
             return common.returnResult(false, 400, 'No active session found');
         }
 
-        await RefreshToken.deleteOne({ tokenHash: hashToken(incomingRefreshToken) });
+        const session = await RefreshToken.findOneAndDelete({ tokenHash: hashToken(incomingRefreshToken) }, { projection: { userId: 1 } }).lean();
+        // Who logged out (for the Audit Trail) - none when the session was already gone.
+        const user = session?.userId ? await User.findById(session.userId, LOGOUT_USER_PROJECTION).lean() : null;
 
-        return common.returnResult(true, 200, 'User Logged out successfully');
+        return common.returnResult(true, 200, 'User Logged out successfully', { user });
     } catch (err) {
         throw err;
     }
@@ -303,8 +307,9 @@ const logoutAllDevices = async (incomingRefreshToken) => {
         }
 
         await RefreshToken.deleteMany({ userId: decoded.userId });
+        const user = await User.findById(decoded.userId, LOGOUT_USER_PROJECTION).lean();
 
-        return common.returnResult(true, 200, 'Logged out from all the devices');
+        return common.returnResult(true, 200, 'Logged out from all the devices', { user });
     } catch (err) {
         throw err;
     }

@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Button from '../../../../components/common/Buttons/Button';
-import Badge from '../../../../components/common/Badge/Badge';
 import StatCard from '../../../../components/common/StatCard/StatCard';
 import Spinner from '../../../../components/common/Spinner/Spinner';
-import ProgressBar from '../../../../components/common/ProgressBar/ProgressBar';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import SegmentedControl from '../../../../components/common/SegmentedControl/SegmentedControl';
 import { useToast } from '../../../../components/common/Toast';
@@ -13,131 +11,45 @@ import { useAuth } from '../../login/hooks/useAuth';
 import * as api from '../api/workAssignmentApi';
 import useAssignmentActions from '../hooks/useAssignmentActions';
 import MyDashboard from '../components/MyDashboard';
-import {
-  setLabel, formatDay, daysBetween, piecesText, isOutHouse,
-} from '../constants/workAssignment';
-import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
+import StepBoardModal from '../components/StepBoardModal';
+import MoveOnModal from '../components/MoveOnModal';
+import { isOutHouse } from '../constants/workAssignment';
 
 const ADMIN = '/admin';
 
-const Panel = ({ title, hint, action, children }) => (
-  <section className="flex min-w-0 flex-col rounded-xl border border-gray-200 bg-white">
-    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-gray-100 px-4 py-3">
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold text-gray-900">{title}</h2>
-        {hint && <p className="text-xs text-gray-500">{hint}</p>}
-      </div>
-      {action}
-    </div>
-    <div className="flex-1">{children}</div>
-  </section>
-);
-
-const Empty = ({ children }) => <p className="px-4 py-6 text-center text-sm text-gray-500">{children}</p>;
-
-const ASSIGNMENTS_URL = `${ADMIN}/work-assignments`;
-const WORKER_LIST_LIMIT = 50;
-
-// One worker's open work, loaded when their row is opened, each with a
-// one-tap Mark done.
-const WorkerWork = ({ workerId, reloadKey, canEdit, onMarkDone, onOpenOrder, onLoaded }) => {
-  const [state, setState] = useState({ status: 'loading', list: [], error: '' });
-  useEffect(() => {
-    const controller = new AbortController();
-    api.getAssignments({ workerId, workStatus: 'open', sortBy: 'dueSoon', page: 1, limit: WORKER_LIST_LIMIT }, controller.signal)
-      .then((data) => {
-        setState({ status: 'ready', list: data.assignments || [], error: '' });
-        onLoaded?.(data);
-      })
-      .catch((err) => {
-        if (err?.name !== 'AbortError') setState({ status: 'error', list: [], error: err.message || 'Could not load the work.' });
-      });
-    return () => controller.abort();
-    // onLoaded is a fresh function each render; reloading on it would loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workerId, reloadKey]);
-
-  if (state.status === 'loading') return <div className="flex justify-center py-4"><Spinner size="sm" /></div>;
-  if (state.status === 'error') return <p className="px-4 py-3 text-sm text-red-600">{state.error}</p>;
-  if (state.list.length === 0) return <p className="px-4 py-3 text-sm text-gray-500">Nothing with this worker now.</p>;
-  return (
-    <ul className="divide-y divide-gray-100 bg-gray-50/60">
-      {state.list.map((a) => {
-        const left = a.pieces - a.completedPieces;
-        const out = isOutHouse(a);
-        return (
-          <li key={a._id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 pl-8">
-            <button type="button" onClick={() => onOpenOrder(a.orderId)} className="min-w-0 text-left hover:underline focus:outline-none focus:underline">
-              <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
-              <span className="block text-sm text-gray-700">
-                <span className="font-medium">{a.workName}</span> · {piecesText(left)}
-              </span>
-              <span className={`block text-xs ${a.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
-                {setLabel(a, true)}
-                {a.endDate ? ` · ${a.isOverdue ? 'late, was due' : 'due'} ${formatDay(a.endDate)}` : ''}
-              </span>
-            </button>
-            {canEdit && a.workStatus === 'IN_PROGRESS' && (
-              <Button size="xs" variant="success" onClick={() => onMarkDone(a)}>{out ? 'Returned' : 'Mark done'}</Button>
-            )}
-          </li>
-        );
-      })}
-    </ul>
-  );
+// Picks the tone of a step card from what is waiting.
+const stepTone = (step) => {
+  if (step.tentative > 0) return 'amber';
+  return step.done > 0 ? 'blue' : 'gray';
 };
 
-// One order due for delivery: when, and how much of it is ready.
-const DueOrderRow = ({ order, today, onOpen }) => {
-  const daysLeft = daysBetween(today, order.deliveryDate);
-  let when = `in ${daysLeft} days`;
-  let tone = 'text-gray-600';
-  if (daysLeft < 0) { when = `${-daysLeft} day${daysLeft === -1 ? '' : 's'} late`; tone = 'font-semibold text-red-600'; }
-  else if (daysLeft === 0) { when = 'today'; tone = 'font-semibold text-amber-700'; }
-  else if (daysLeft === 1) when = 'tomorrow';
-  const ready = order.readyQuantity >= order.totalQuantity;
-  return (
-    <li>
-      <button type="button" onClick={() => onOpen(order._id)} className="block w-full px-4 py-3 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none">
-        <div className="flex items-start justify-between gap-3">
-          <span className="min-w-0">
-            <OrderCustomerLabel layout="stacked" name={order.customerName} phone={order.customerPhone} orderNumber={order.orderNumber} />
-            <span className={`block text-xs ${tone}`}>Deliver {when} · {formatDay(order.deliveryDate)}</span>
-          </span>
-          {ready && <Badge size="sm" variant="green">Ready</Badge>}
-        </div>
-        <ProgressBar
-          className="mt-2"
-          value={order.readyQuantity}
-          max={order.totalQuantity}
-          size="sm"
-          color={ready ? 'green' : daysLeft < 0 ? 'red' : 'blue'}
-          showLabel
-          label={`${order.readyQuantity} of ${order.totalQuantity} ready`}
-        />
-      </button>
-    </li>
-  );
+const stepHint = (step) => {
+  if (step.done + step.tentative === 0) return 'nothing waiting';
+  if (step.tentative > 0) return `${step.done} back · ${step.tentative} due back`;
+  return 'pieces waiting for the next step';
 };
 
 // The shop's work at a glance - for users who can see Work Assignment:
-// four big numbers, the workers (open one to mark work done), and the
-// orders due soon.
+// orders ready to deliver, and per work the pieces done and waiting for the
+// next step ("tentatively" for Out House work due back but not confirmed).
 const WorkDashboard = () => {
   const navigate = useNavigate();
   const toast = useToast();
   const access = useModuleAccess('WORK_ASSIGNMENT');
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
-  const [openWorker, setOpenWorker] = useState('');
-  const [limits, setLimits] = useState({});
+  // The card opened (work id), and whether its list is hidden behind a dialog.
+  const [openStepId, setOpenStepId] = useState('');
+  const [boardHidden, setBoardHidden] = useState(false);
+  const [moving, setMoving] = useState(null);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
   const work = useAssignmentActions({
     can: access.can,
     today: state.data?.today,
-    limits,
+    limits: state.data?.limits || {},
     onChanged: reload,
     onMessage: toast.success,
+    onClose: () => setBoardHidden(false),
   });
 
   useEffect(() => {
@@ -158,8 +70,8 @@ const WorkDashboard = () => {
   }
 
   const { data } = state;
-  const c = data.cards;
   const openOrderWork = (orderId) => navigate(`${ADMIN}/orders/${encodeURIComponent(orderId)}/work`);
+  const openStep = data.steps.find((s) => s.work._id === openStepId) || null;
 
   return (
     <div className="space-y-5">
@@ -167,93 +79,66 @@ const WorkDashboard = () => {
         <Button size="sm" variant="ghost" onClick={reload} loading={state.status === 'refreshing'}>Refresh</Button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          label="Work to give"
-          value={c.ordersToGive}
-          hint={c.ordersToGive === 1 ? 'order has no work given' : 'orders have no work given'}
-          tone={c.ordersToGive ? 'amber' : 'gray'}
-          onClick={() => navigate(`${ADMIN}/orders?workStage=PENDING`)}
-        />
-        <StatCard
-          label="With workers"
-          value={c.piecesWithWorkers}
-          hint="pieces being worked on"
-          tone="blue"
-          onClick={() => navigate(`${ASSIGNMENTS_URL}?workStatus=open`)}
-        />
-        <StatCard
-          label="Late"
-          value={c.lateWorks}
-          hint="works past their due date"
-          tone={c.lateWorks ? 'red' : 'gray'}
-          onClick={() => navigate(`${ASSIGNMENTS_URL}?overdue=1&sortBy=dueSoon`)}
-        />
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label="Ready to deliver"
-          value={c.readyOrders}
+          value={data.cards.readyOrders}
           hint="orders ready for the customer"
-          tone={c.readyOrders ? 'green' : 'gray'}
+          tone={data.cards.readyOrders ? 'green' : 'gray'}
           onClick={() => navigate(`${ADMIN}/orders?workStage=READY`)}
         />
+        {data.steps.map((step) => (
+          <StatCard
+            key={step.work._id}
+            label={`${step.work.name} done${isOutHouse(step.work) ? ' (tentatively)' : ''}`}
+            value={step.done + step.tentative}
+            hint={stepHint(step)}
+            tone={stepTone(step)}
+            onClick={() => setOpenStepId(step.work._id)}
+          />
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Panel title="Workers" hint="Tap a worker to see their work and mark it done.">
-          {data.workers.length === 0 ? <Empty>No worker has work right now.</Empty> : (
-            <ul className="divide-y divide-gray-100">
-              {data.workers.map((w) => {
-                const isOpenRow = openWorker === w._id;
-                return (
-                  <li key={w._id}>
-                    <button
-                      type="button"
-                      onClick={() => setOpenWorker(isOpenRow ? '' : w._id)}
-                      aria-expanded={isOpenRow}
-                      className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-gray-50 focus:bg-gray-50 focus:outline-none"
-                    >
-                      <span className="min-w-0">
-                        <span className="block font-medium text-gray-900">
-                          <span className="mr-1 text-gray-400" aria-hidden="true">{isOpenRow ? '▾' : '▸'}</span>
-                          {w.workerName}
-                        </span>
-                        <span className="block text-xs text-gray-500">
-                          {w.works} work{w.works === 1 ? '' : 's'}
-                          {w.late > 0 && <span className="font-semibold text-red-600"> · {w.late} late</span>}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-right">
-                        <span className="block text-lg font-semibold tabular-nums text-gray-900">{w.pieces}</span>
-                        <span className="block text-xs text-gray-500">pcs</span>
-                      </span>
-                    </button>
-                    {isOpenRow && (
-                      <WorkerWork
-                        workerId={w._id}
-                        reloadKey={reloadKey}
-                        canEdit={access.can('edit')}
-                        onMarkDone={(a) => work.openAction('receive', a)}
-                        onOpenOrder={openOrderWork}
-                        onLoaded={(result) => setLimits(result.limits || {})}
-                      />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Panel>
+      {data.steps.length === 0 && (
+        <p className="rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600">
+          Add a flow in Flow Master (e.g. Cutting → Embroidery → Stitching) to see the pieces done at each step here.
+        </p>
+      )}
 
-        <Panel title="Orders to deliver" hint={`Late, and due in the next ${data.dueDays} days.`}>
-          {data.dueOrders.length === 0 ? (
-            <Empty>No orders due. Add a delivery date when taking an order to see it here.</Empty>
-          ) : (
-            <ul className="divide-y divide-gray-100">
-              {data.dueOrders.map((o) => <DueOrderRow key={o._id} order={o} today={data.today} onOpen={openOrderWork} />)}
-            </ul>
-          )}
-        </Panel>
-      </div>
+      {openStep && !boardHidden && (
+        <StepBoardModal
+          step={openStep}
+          canMove={access.can('create')}
+          canConfirm={access.can('edit')}
+          onMove={(row) => {
+            setBoardHidden(true);
+            setMoving({ row, fromWorkId: openStep.work._id });
+          }}
+          onConfirm={(assignment) => {
+            setBoardHidden(true);
+            work.openAction('receive', assignment);
+          }}
+          onOpenOrder={openOrderWork}
+          onClose={() => setOpenStepId('')}
+        />
+      )}
+      {moving && (
+        <MoveOnModal
+          row={moving.row}
+          fromWorkId={moving.fromWorkId}
+          canChangeFlow={access.can('edit')}
+          onClose={() => {
+            setMoving(null);
+            setBoardHidden(false);
+          }}
+          onMoved={(message) => {
+            toast.success(message);
+            setMoving(null);
+            setBoardHidden(false);
+            reload();
+          }}
+        />
+      )}
       {work.dialogs}
     </div>
   );

@@ -13,6 +13,7 @@ import ErrorBoundary from '../components/common/ErrorBoundary';
 import NotFoundPage from '../client/components/errors/NotFoundPage';
 import MeasurementMasterPage from './features/measurementMaster/pages/MeasurementMasterPage';
 import CustomersPage from './features/customers/pages/CustomersPage';
+import CustomerMeasurementsPage from './features/customerMeasurements/pages/CustomerMeasurementsPage';
 import CompanySettingsPage from './features/companySettings/pages/CompanySettingsPage';
 import TypesOfClothesPage from './features/typesOfClothes/pages/TypesOfClothesPage';
 import RoleMasterPage from './features/roleMaster/pages/RoleMasterPage';
@@ -29,6 +30,7 @@ import OrderDetailsPage from './features/orders/pages/OrderDetailsPage';
 import OrderWorkPage from './features/workAssignment/pages/OrderWorkPage';
 import WorkAssignmentsPage from './features/workAssignment/pages/WorkAssignmentsPage';
 import MyWorkPage from './features/workAssignment/pages/MyWorkPage';
+import AuditTrailPage from './features/auditTrail/pages/AuditTrailPage';
 import DashboardPage from './features/workAssignment/pages/DashboardPage';
 import Sidebar, { DEFAULT_NAV_ITEMS, filterNavItemsByAssignedModules } from '../components/ui/Sidebar';
 
@@ -102,8 +104,12 @@ const renderPage = (page) => {
       return <WorkAssignmentsPage ordersPath={adminPageUrl('orders')} />;
     case 'myWork':
       return <MyWorkPage />;
+    case 'auditTrail':
+      return <AuditTrailPage />;
     case 'customers':
       return <CustomersPage />;
+    case 'customerMeasurements':
+      return <CustomerMeasurementsPage />;
     case 'measurementMaster':
       return <MeasurementMasterPage />;
     case 'typesOfClothes':

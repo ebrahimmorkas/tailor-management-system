@@ -6,6 +6,7 @@ import User from '../models/User.js';
 import WorkAssignment, {
     WORK_STATUSES,
     OPEN_WORK_STATUSES,
+    HOLDING_WORK_STATUSES,
     WORK_PRIORITY_RANK,
     ASSIGNMENT_HISTORY_MAX,
     ASSIGNMENT_RECEIPTS_MAX
@@ -40,7 +41,6 @@ import common from '../utils/common.js';
 
 const TIMEZONE = DEFAULT_TIMEZONE;
 const MAX_ORDER_ASSIGNMENTS = 2000;
-const DASHBOARD_LIST_LIMIT = 50;
 const FLOW_OPTIONS_LIMIT = 200;
 const WORKER_OPTIONS_LIMIT = 500;
 const ORDER_NOT_FOUND = 'Order not found.';
@@ -365,6 +365,44 @@ const flowShortfall = (set, workId, byWork, piecesAfter) => {
 };
 
 /**
+ * Moving pieces on from an Out House work means they came back: takes
+ * `count` pieces of the set as returned today from its open assignments of
+ * that work, those due back first. Call inside the order lock.
+ * @returns {Promise<number>} pieces taken as returned
+ */
+const returnOutHousePieces = async (vendorId, set, fromWork, count, nextWorkName, actor) => {
+    try {
+        const open = await WorkAssignment.find({
+            vendorId,
+            orderId: set.orderId,
+            clothTypeId: set.clothTypeId,
+            subTypeId: set.subTypeId,
+            setKey: set.setKey,
+            workId: fromWork._id,
+            status: 'A',
+            workStatus: { $in: OPEN_WORK_STATUSES }
+        }, { history: 0 }).lean();
+        // Due back soonest first; no due date last.
+        open.sort((a, b) => (a.endDate ? a.endDate.getTime() : Infinity) - (b.endDate ? b.endDate.getTime() : Infinity)
+            || (a.givenDate?.getTime() || 0) - (b.givenDate?.getTime() || 0));
+        const received = today();
+        let left = count;
+        for (const assignment of open) {
+            if (left <= 0) break;
+            if (assignment.receipts.length >= ASSIGNMENT_RECEIPTS_MAX) continue;
+            const take = Math.min(left, assignment.pieces - assignment.completedPieces);
+            if (take < 1) continue;
+            const { filter, update } = receiptChanges(assignment, take, received, `Moved on to ${nextWorkName}`, actor);
+            const updated = await WorkAssignment.updateOne({ ...filter, vendorId }, update);
+            if (updated.modifiedCount > 0) left -= take;
+        }
+        return count - left;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Gives one work's pieces of an order to one or more workers in one go:
  * each share is a worker, their pieces of each measurement set and their own
  * priority and dates. The pieces are with a worker from their givenDate
@@ -445,6 +483,23 @@ const assignWork = async (vendorId, orderId, data, actor) => {
                             : `${label}: every piece is already given for ${work.name}.`);
                     }
                     if (flowShortfall(set, work._id, byWork, held + asked).length > 0) earlyNotes.set(lineKey, ' (before earlier steps were done)');
+                }
+
+                // From an Out House work: what is moved on beyond what came
+                // back is taken as returned now.
+                if (fromWorkId) {
+                    const fromWork = await WorkMaster.findOne({ _id: fromWorkId, vendorId }, { name: 1, workLocation: 1 }).lean();
+                    if (fromWork?.workLocation === WORK_LOCATIONS.OUT_HOUSE) {
+                        for (const [lineKey, asked] of askedByLine) {
+                            const byWork = counts.get(lineKey);
+                            const done = byWork?.get(String(fromWork._id))?.completed || 0;
+                            const held = byWork?.get(String(work._id))?.held || 0;
+                            const missing = held + asked - done;
+                            if (missing > 0) {
+                                await returnOutHousePieces(vendorId, { ...setsByLine.get(lineKey), orderId: order._id }, fromWork, missing, work.name, actor);
+                            }
+                        }
+                    }
                 }
 
                 const now = new Date();
@@ -660,6 +715,40 @@ const giveAssignment = async (vendorId, id, { date }, actor, filter = {}) => {
 };
 
 /**
+ * The update that records `count` pieces done / returned on `received` for
+ * an open assignment (checked by the caller), guarded on its completedPieces.
+ */
+const receiptChanges = (assignment, count, received, note, actor) => {
+    try {
+        const outHouse = assignment.workLocation === WORK_LOCATIONS.OUT_HOUSE;
+        const givenDate = assignment.givenDate || received;
+        const completed = assignment.completedPieces + count;
+        const finished = completed === assignment.pieces;
+        const set = { completedPieces: completed, givenDate, updatedBy: actor._id || null };
+        set.workStatus = finished ? WORK_STATUSES.COMPLETED : WORK_STATUSES.IN_PROGRESS;
+        if (finished) set.completedDate = received;
+        const entries = [];
+        if (!assignment.givenDate) entries.push(historyEntry('GIVEN', actor, `${outHouse ? 'Given out' : 'Handed over'} on ${toDay(givenDate)}`));
+        entries.push(historyEntry('RECEIVED', actor, `${count} piece(s) ${outHouse ? 'returned' : 'done'} on ${toDay(received)}${note ? ` - ${note}` : ''}`));
+        if (finished) entries.push(historyEntry('COMPLETED', actor));
+        return {
+            finished,
+            completed,
+            filter: { _id: assignment._id, completedPieces: assignment.completedPieces },
+            update: {
+                $set: set,
+                $push: {
+                    receipts: { pieces: count, date: received, note: note || null, recordedBy: actor._id || null, recordedByName: actor.name || null, recordedAt: new Date() },
+                    history: { $each: entries, $slice: -ASSIGNMENT_HISTORY_MAX }
+                }
+            }
+        };
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
  * Pieces done (in house) / returned (out house) on `date`. Work not handed
  * over yet is handed over the same day. Every piece back = COMPLETED.
  */
@@ -680,26 +769,8 @@ const receiveAssignment = async (vendorId, id, { pieces, date, note }, actor, fi
                 if (received < givenDate) return common.returnResult(false, 400, `The date cannot be before the work was given (${toDay(givenDate)}).`);
 
                 const outHouse = assignment.workLocation === WORK_LOCATIONS.OUT_HOUSE;
-                const completed = assignment.completedPieces + count;
-                const finished = completed === assignment.pieces;
-                const set = { completedPieces: completed, givenDate, updatedBy: actor._id || null };
-                set.workStatus = finished ? WORK_STATUSES.COMPLETED : WORK_STATUSES.IN_PROGRESS;
-                if (finished) set.completedDate = received;
-                const entries = [];
-                if (!assignment.givenDate) entries.push(historyEntry('GIVEN', actor, `${outHouse ? 'Given out' : 'Handed over'} on ${toDay(givenDate)}`));
-                entries.push(historyEntry('RECEIVED', actor, `${count} piece(s) ${outHouse ? 'returned' : 'done'} on ${toDay(received)}${note ? ` - ${note}` : ''}`));
-                if (finished) entries.push(historyEntry('COMPLETED', actor));
-
-                const updated = await WorkAssignment.updateOne(
-                    { _id: assignment._id, vendorId, completedPieces: assignment.completedPieces },
-                    {
-                        $set: set,
-                        $push: {
-                            receipts: { pieces: count, date: received, note: note || null, recordedBy: actor._id || null, recordedByName: actor.name || null, recordedAt: new Date() },
-                            history: { $each: entries, $slice: -ASSIGNMENT_HISTORY_MAX }
-                        }
-                    }
-                );
+                const { finished, completed, filter: guard, update } = receiptChanges(assignment, count, received, note, actor);
+                const updated = await WorkAssignment.updateOne({ ...guard, vendorId }, update);
                 if (updated.modifiedCount === 0) return common.returnResult(false, 409, 'This work just changed. Reload and try again.');
                 const verb = outHouse ? 'returned' : 'done';
                 return common.returnResult(true, 200, finished
@@ -982,80 +1053,137 @@ const undoLastDelivery = async (vendorId, orderId, actor) => {
 // Dashboard: where are my clothes
 // ---------------------------------------------------------------------------
 
-// Orders shown by delivery date: late ones, and those due within this many days.
-const DASHBOARD_DUE_DAYS = 7;
-const DAY_MS = 24 * 60 * 60 * 1000;
+// Orders in work read for the step cards, and rows kept per card.
+const BOARD_ORDERS_MAX = 1000;
+const BOARD_ROWS_MAX = 200;
+const BOARD_ORDER_PROJECTION = Object.freeze({
+    orderNumber: 1,
+    deliveryDate: 1,
+    customer: 1,
+    'items.clothTypeId': 1,
+    'items.clothTypeName': 1,
+    'items.flow': 1,
+    'items.blocks.subTypeId': 1,
+    'items.blocks.subTypeName': 1,
+    'items.blocks.sets.key': 1,
+    'items.blocks.sets.quantity': 1
+});
 
 /**
- * The shop at a glance, kept simple:
- *   cards   - orders waiting for work, pieces with workers, late work,
- *             orders ready to deliver
- *   workers - each worker with the pieces they hold and how many are late
- *   dueOrders - orders not delivered whose delivery date is past or within
- *             DASHBOARD_DUE_DAYS, soonest first, with their ready pieces
+ * Works that get a card: every live work that is a step with a next step in
+ * an active flow, plus any work with pieces waiting - in Work Master order.
+ */
+const boardWorks = async (vendorId, works, waitingWorkIds) => {
+    try {
+        const flows = await FlowMaster.find({ vendorId, status: 'A' }, { steps: 1 }).limit(FLOW_OPTIONS_LIMIT).lean();
+        const wanted = new Set(waitingWorkIds);
+        flows.forEach((flow) => {
+            const ids = (flow.steps || []).filter((step) => step.workId).map((step) => String(step.workId));
+            ids.slice(0, -1).forEach((id) => wanted.add(id));
+        });
+        return works.filter((work) => wanted.has(String(work._id)));
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * Pieces of one set waiting after each step of its flow (not the last):
+ *   done      - finished (In House) / returned (Out House) and not yet
+ *               given to any later step
+ *   tentative - Out House only: still out, due back by today (not confirmed)
+ * Pieces given to a later step count as moved on.
+ */
+const setWaiting = (set, byWork, dueBackByWork, locationOf) => {
+    try {
+        const steps = set.flow?.steps || [];
+        const rows = [];
+        for (let i = 0; i < steps.length - 1; i += 1) {
+            const workKey = String(steps[i].workId);
+            let moved = 0;
+            for (let j = i + 1; j < steps.length; j += 1) moved = Math.max(moved, byWork?.get(String(steps[j].workId))?.held || 0);
+            const done = Math.max((byWork?.get(workKey)?.completed || 0) - moved, 0);
+            let tentative = 0;
+            const dueBack = locationOf(workKey) === WORK_LOCATIONS.OUT_HOUSE ? (dueBackByWork.get(workKey) || []) : [];
+            if (dueBack.length) {
+                const out = dueBack.reduce((sum, a) => sum + a.pieces - a.completedPieces, 0);
+                tentative = Math.min(out, Math.max(set.quantity - moved - done, 0));
+            }
+            if (done + tentative > 0) {
+                rows.push({ workKey, done, tentative, dueBack: tentative ? dueBack : [], nextWork: steps[i + 1] });
+            }
+        }
+        return rows;
+    } catch (err) {
+        throw err;
+    }
+};
+
+/**
+ * The shop at a glance:
+ *   readyOrders - orders ready for the customer
+ *   steps       - one card per work (Work Master order): pieces done at that
+ *                 step and waiting for the next one, each with its order,
+ *                 measurement and next work; Out House works also hold the
+ *                 pieces due back by today but not confirmed ("tentatively")
  */
 const fetchDashboard = async (vendorId) => {
     try {
-        const vendor = new mongoose.Types.ObjectId(String(vendorId));
         const startOfToday = today();
-        const dueUntil = new Date(startOfToday.getTime() + (DASHBOARD_DUE_DAYS + 1) * DAY_MS);
-        const left = { $subtract: ['$pieces', '$completedPieces'] };
-        const isLate = { $and: [{ $ne: ['$endDate', null] }, { $lt: ['$endDate', startOfToday] }] };
-        const dueRow = { orderNumber: 1, deliveryDate: 1, customer: 1, totalQuantity: 1, readyQuantity: 1, deliveredQuantity: 1, workStage: 1 };
-
-        const [stages, workers, dueOrders] = await Promise.all([
-            Order.aggregate([
-                { $match: { vendorId: vendor, status: 'A' } },
-                { $group: { _id: '$workStage', count: { $sum: 1 } } }
-            ]),
-            WorkAssignment.aggregate([
-                { $match: { vendorId: vendor, status: 'A', workStatus: { $in: OPEN_WORK_STATUSES } } },
-                {
-                    $group: {
-                        _id: '$workerId',
-                        workerName: { $last: '$workerName' },
-                        pieces: { $sum: left },
-                        works: { $sum: 1 },
-                        late: { $sum: { $cond: [isLate, 1, 0] } }
-                    }
-                },
-                { $sort: { late: -1, pieces: -1, workerName: 1 } },
-                { $limit: DASHBOARD_LIST_LIMIT }
-            ]),
-            Order.find(
-                { vendorId, status: 'A', workStage: { $ne: ORDER_WORK_STAGES.DELIVERED }, deliveryDate: { $ne: null, $lt: dueUntil } },
-                dueRow
-            ).sort({ deliveryDate: 1, _id: 1 }).limit(DASHBOARD_LIST_LIMIT).lean()
+        const [readyOrders, orders] = await Promise.all([
+            Order.countDocuments({ vendorId, status: 'A', workStage: ORDER_WORK_STAGES.READY }),
+            Order.find({ vendorId, status: 'A', workStage: ORDER_WORK_STAGES.IN_WORK }, BOARD_ORDER_PROJECTION)
+                .sort({ deliveryDate: 1, _id: 1 })
+                .limit(BOARD_ORDERS_MAX)
+                .lean()
         ]);
+        const assignments = orders.length === 0 ? [] : await WorkAssignment.find(
+            { vendorId, orderId: { $in: orders.map((o) => o._id) }, status: 'A', workStatus: { $in: HOLDING_WORK_STATUSES } },
+            { history: 0, receipts: 0 }
+        ).lean();
 
-        // Orders saved before ready pieces were kept get them worked out once.
-        for (const order of dueOrders) {
-            if (order.readyQuantity === undefined) {
-                await orderProgressService.refreshOrderStage(vendorId, order._id);
-                const fresh = await Order.findOne({ _id: order._id, vendorId }, { readyQuantity: 1 }).lean();
-                order.readyQuantity = fresh?.readyQuantity || 0;
+        const byOrder = new Map();
+        assignments.forEach((a) => {
+            const key = String(a.orderId);
+            if (!byOrder.has(key)) byOrder.set(key, []);
+            byOrder.get(key).push(a);
+        });
+
+        const liveWorks = await fetchWorkOptions(vendorId);
+        const locationById = new Map(liveWorks.map((w) => [String(w._id), w.workLocation]));
+        const locationOf = (workKey) => locationById.get(workKey) || WORK_LOCATIONS.IN_HOUSE;
+
+        // workId string -> { done, tentative, rows }
+        const waiting = new Map();
+        for (const order of orders) {
+            const list = byOrder.get(String(order._id)) || [];
+            if (list.length === 0) continue;
+            const counts = orderProgressService.countPieces(list);
+            // lineKey -> workId -> open assignments due back by today
+            const dueBack = new Map();
+            list.forEach((a) => {
+                if (!OPEN_WORK_STATUSES.includes(a.workStatus) || !a.endDate || a.endDate > startOfToday) return;
+                const lineKey = orderProgressService.lineKeyOf(a.clothTypeId, a.subTypeId, a.setKey);
+                if (!dueBack.has(lineKey)) dueBack.set(lineKey, new Map());
+                const byWork = dueBack.get(lineKey);
+                if (!byWork.has(String(a.workId))) byWork.set(String(a.workId), []);
+                byWork.get(String(a.workId)).push(a);
+            });
+            for (const set of orderProgressService.listOrderSets(order)) {
+                const rows = setWaiting(set, counts.get(set.lineKey), dueBack.get(set.lineKey) || new Map(), locationOf);
+                for (const row of rows) {
+                    if (!waiting.has(row.workKey)) waiting.set(row.workKey, { done: 0, tentative: 0, rows: [] });
+                    const card = waiting.get(row.workKey);
+                    card.done += row.done;
+                    card.tentative += row.tentative;
+                    if (card.rows.length < BOARD_ROWS_MAX) card.rows.push({ order, set, ...row });
+                }
             }
         }
 
-        const stageCounts = Object.fromEntries(Object.values(ORDER_WORK_STAGES).map((stage) => [stage, 0]));
-        stages.forEach((entry) => { stageCounts[entry._id || ORDER_WORK_STAGES.PENDING] += entry.count; });
-        const sumOf = (key) => workers.reduce((sum, w) => sum + w[key], 0);
-        // Totals over every worker, not only the listed ones.
-        const [totals] = workers.length < DASHBOARD_LIST_LIMIT ? [{ pieces: sumOf('pieces'), late: sumOf('late') }] : await WorkAssignment.aggregate([
-            { $match: { vendorId: vendor, status: 'A', workStatus: { $in: OPEN_WORK_STATUSES } } },
-            { $group: { _id: null, pieces: { $sum: left }, late: { $sum: { $cond: [isLate, 1, 0] } } } }
-        ]);
-        return common.returnResult(true, 200, 'Dashboard fetched successfully', {
-            cards: {
-                ordersToGive: stageCounts[ORDER_WORK_STAGES.PENDING],
-                piecesWithWorkers: totals?.pieces || 0,
-                lateWorks: totals?.late || 0,
-                readyOrders: stageCounts[ORDER_WORK_STAGES.READY]
-            },
-            workers,
-            dueOrders,
-            dueDays: DASHBOARD_DUE_DAYS
-        });
+        const works = await boardWorks(vendorId, liveWorks, [...waiting.keys()]);
+        const steps = works.map((work) => ({ work, ...(waiting.get(String(work._id)) || { done: 0, tentative: 0, rows: [] }) }));
+        return common.returnResult(true, 200, 'Dashboard fetched successfully', { readyOrders, steps });
     } catch (err) {
         throw err;
     }

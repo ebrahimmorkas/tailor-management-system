@@ -1,4 +1,5 @@
 import authService from '../services/authService.js';
+import auditTrailService from '../services/auditTrailService.js';
 import common from '../utils/common.js';
 import logger from '../utils/logger.js';
 import { refreshTokenCookieOptions } from '../utils/cookieOptions.js';
@@ -31,6 +32,7 @@ const login = async (req, res) => {
         res.cookie('refreshToken', refreshToken, refreshTokenCookieOptions);
 
         logger.logInfo('User logged in', { userId: user._id });
+        auditTrailService.recordAuthEvent(req, 'LOGIN', user);
         return common.sendSuccess(res, result.statusCode, result.message, { user: formatAuthUserForResponse(user), accessToken });
     } catch (err) {
         logger.logException('Error while logging in user', err);
@@ -77,6 +79,7 @@ const logout = async (req, res) => {
         }
 
         logger.logInfo(result.message);
+        auditTrailService.recordAuthEvent(req, 'LOGOUT', result.meta?.user);
         return common.sendSuccess(res, result.statusCode, result.message);
     } catch (err) {
         logger.logException('Error while logging out user', err);
@@ -94,6 +97,7 @@ const logoutAll = async (req, res) => {
         }
 
         logger.logInfo(result.message);
+        auditTrailService.recordAuthEvent(req, 'LOGOUT', result.meta?.user);
         return common.sendSuccess(res, result.statusCode, result.message);
     } catch (err) {
         logger.logException('Error while logging out from all devices', err);

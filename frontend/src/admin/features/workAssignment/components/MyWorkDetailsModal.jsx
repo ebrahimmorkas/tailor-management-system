@@ -42,17 +42,26 @@ const DesignList = ({ designs, onPreview }) => (
   </ul>
 );
 
-const fabricText = (fabric) => [
+// One fabric of the measurement. With a single fabric the pieces are the
+// worker's own; with several, each fabric's share of the measurement.
+const fabricText = (fabric, pieces) => [
   fabric.source === 'customer' ? "Customer's own fabric" : withCode(fabric.name || 'Fabric', fabric.code),
-  piecesText(fabric.pieces),
+  piecesText(pieces),
   fabric.metersPerPiece ? `${fabric.metersPerPiece} m each` : '',
 ].filter(Boolean).join(' · ');
 
 /**
  * Everything the worker needs for one of their own works: measurements,
- * designs, fabric, notes and the steps of the cloth. No prices.
+ * designs, fabric, notes and the steps of the cloth. No prices. Open In House
+ * work can be started / marked done from here.
+ *
+ * @param {string} props.assignmentId
+ * @param {Function} props.onClose
+ * @param {(assignment) => void} [props.onComplete] - Mark done (opens the pieces form)
+ * @param {(assignment) => void} [props.onStart] - start work not handed over yet
+ * @param {boolean} [props.busy] - a start is being saved
  */
-const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
+const MyWorkDetailsModal = ({ assignmentId, onClose, onComplete, onStart, busy = false }) => {
   const [state, setState] = useState({ status: 'loading', data: null, error: '' });
   const [reloadKey, setReloadKey] = useState(0);
   const [preview, setPreview] = useState(null);
@@ -78,9 +87,27 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
     ['Customer delivery', formatDay(data.deliveryDate)],
   ] : [];
 
+  const left = a ? a.pieces - a.completedPieces : 0;
+  const canAct = !!a && !isOutHouse(a) && (a.workStatus === 'ASSIGNED' || a.workStatus === 'IN_PROGRESS') && left > 0;
+  const footer = canAct && (onComplete || onStart) ? (
+    <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+      <Button variant="outline" onClick={onClose}>Close</Button>
+      {a.workStatus === 'ASSIGNED' && onStart && (
+        <Button variant="secondary" onClick={() => onStart(a)} loading={busy} loadingText="Starting…">Start</Button>
+      )}
+      {onComplete && <Button variant="success" onClick={() => onComplete(a)} disabled={busy}>Mark done ({left} left)</Button>}
+    </div>
+  ) : null;
+
   return (
     <>
-      <Modal isOpen onClose={onClose} title={a ? `${a.workName} · ${orderCustomerText({ name: a.customerName, orderNumber: a.orderNumber })}` : 'Work details'} size="xl">
+      <Modal
+        isOpen
+        onClose={onClose}
+        title={a ? `${a.workName} · ${orderCustomerText({ name: a.customerName, orderNumber: a.orderNumber })}` : 'Work details'}
+        size="xl"
+        footer={footer}
+      >
         {state.status === 'loading' && <div className="flex justify-center py-12"><Spinner size="lg" /></div>}
         {state.status === 'error' && (
           <EmptyState
@@ -120,7 +147,7 @@ const MyWorkDetailsModal = ({ assignmentId, onClose }) => {
                     <ul className="space-y-1 text-sm text-gray-700">
                       {set.fabrics.map((fabric, index) => (
                         <li key={`${fabric.code || fabric.source}-${index}`}>
-                          {fabricText(fabric)}
+                          {fabricText(fabric, set.fabrics.length === 1 ? a.pieces : fabric.pieces)}
                           {fabric.rolls.length > 0 && (
                             <span className="block text-xs text-gray-500">
                               {fabric.rolls.map((r) => `Roll ${r.rollNumber} (${r.rollSize} m): ${r.meters} m`).join(' · ')}

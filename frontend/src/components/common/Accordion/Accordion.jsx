@@ -28,6 +28,8 @@ const ChevronIcon = ({ open }) => (
  * @param {string} props.className - Additional CSS classes for the outer wrapper
  * @param {string} props.id - Prefix for the header / panel ids (unique per accordion on a page)
  * @param {string} props.itemClassName - Extra classes for each item
+ * @param {string} props.openItemClassName - Extra classes for an open item only (e.g. a tinted
+ *   background and border, so an open section stands apart from the closed ones around it)
  * @param {string} props.panelClassName - Classes for each panel's content (replaces the default padding/text)
  *
  * A closed panel is inert, so its fields cannot be reached with Tab.
@@ -42,6 +44,7 @@ const Accordion = ({
   className = '',
   id = 'accordion',
   itemClassName = '',
+  openItemClassName = '',
   panelClassName = 'px-4 pb-4 text-sm text-gray-600',
 }) => {
   const [internalOpenKeys, setInternalOpenKeys] = useState(defaultOpenKeys);
@@ -78,7 +81,10 @@ const Accordion = ({
         const panelId = `${id}-panel-${item.key}`;
 
         return (
-          <div key={item.key} className={`${variant === 'separated' ? 'border border-gray-200 rounded-lg' : ''} ${itemClassName} ${item.className || ''}`.trim()}>
+          <div
+            key={item.key}
+            className={`${variant === 'separated' ? 'border border-gray-200 rounded-lg' : ''} ${itemClassName} ${isOpen ? openItemClassName : ''} ${item.className || ''}`.trim()}
+          >
             <div className="flex items-center">
               <h3 className="min-w-0 flex-1">
                 <button

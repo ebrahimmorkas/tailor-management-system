@@ -89,7 +89,10 @@ runSeed('seedVendor', async () => {
                 numberOfWorksAllowed: UNLIMITED,
                 isOrderFeatureOn: true,
                 numberOfOrdersAllowed: UNLIMITED,
-                numberOfOrdersAllowedInMonth: UNLIMITED
+                numberOfOrdersAllowedInMonth: UNLIMITED,
+                isCustomerMeasurementsFeatureOn: true,
+                isMultipleMeasurementProfilesOn: true,
+                isAuditTrailFeatureOn: true
             }
         },
         { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }

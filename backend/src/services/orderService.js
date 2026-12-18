@@ -9,6 +9,7 @@ import Customer from '../models/Customer.js';
 import Order from '../models/Order.js';
 import moduleMasterService from './moduleMasterService.js';
 import customerService from './customerService.js';
+import customerMeasurementService from './customerMeasurementService.js';
 import fabricStockService from './fabricStockService.js';
 import orderNumberService from './orderNumberService.js';
 import orderProgressService from './orderProgressService.js';
@@ -41,6 +42,7 @@ const DESIGN_PROJECTION = { name: 1, embroideryType: 1, code: 1, description: 1,
 // stock (when stock is tracked).
 const FABRIC_PROJECTION = { name: 1, code: 1, pricePerMeter: 1, totalMeters: 1, totalRolls: 1, images: 1 };
 const FABRIC_MODULE = 'FABRIC_MASTER';
+const PROFILES_MODULE = 'CUSTOMER_MEASUREMENTS';
 // Float noise allowed when comparing meters.
 const EPSILON = 1e-6;
 // Attempts at saving an order whose automatic number was taken meanwhile.
@@ -179,6 +181,7 @@ const resolveFeatures = async (websiteMasterData, companyMasterData) => {
         const clothTypesOn = codes.has('TYPES_OF_CLOTHES');
         const fabricsOn = codes.has(FABRIC_MODULE);
         const customerSearchOn = codes.has('CUSTOMERS');
+        const profilesOn = codes.has(PROFILES_MODULE);
         return {
             features: {
                 clothTypes: clothTypesOn,
@@ -191,6 +194,12 @@ const resolveFeatures = async (websiteMasterData, companyMasterData) => {
                 customers: {
                     search: customerSearchOn,
                     create: customerSearchOn && moduleMasterService.isModuleFeatureEnabled('CUSTOMERS', websiteMasterData, companyMasterData)
+                },
+                // Customer Measurements: fill the order from them / keep them up to date.
+                profiles: {
+                    read: profilesOn,
+                    write: profilesOn && moduleMasterService.isModuleFeatureEnabled(PROFILES_MODULE, websiteMasterData, companyMasterData),
+                    multiple: profilesOn && !!(websiteMasterData?.isMultipleMeasurementProfilesOn && companyMasterData?.isMultipleMeasurementProfilesOn)
                 }
             }
         };
@@ -802,7 +811,7 @@ const resolvePayment = (payment, totalCents) => {
  * @param {Object} data - validated createOrderSchema, ids decoded
  * @returns returnResult - meta { order }
  */
-const createOrder = async (vendorId, data, userId, { websiteMasterData, companyMasterData, companySettingsData }) => {
+const createOrder = async (vendorId, data, userId, { websiteMasterData, companyMasterData, companySettingsData, actorName = null }) => {
     try {
         const resolved = await resolveFeatures(websiteMasterData, companyMasterData);
         if (resolved.result) return resolved.result;
@@ -865,6 +874,12 @@ const createOrder = async (vendorId, data, userId, { websiteMasterData, companyM
                 activeMarkedDate: orderDate
             };
             const result = await cutAndSave(vendorId, doc, built.cuts, userId, nextNumber);
+            if (result.isSuccess) {
+                const note = await customerMeasurementService.syncFromOrder(
+                    vendorId, result.meta.order, data.items, { _id: userId, name: actorName }, websiteMasterData, companyMasterData
+                );
+                return { ...result, meta: { ...result.meta, measurementsNote: note.trim() || null } };
+            }
             if (!(isAuto && result.meta?.duplicateNumber)) return result;
         }
         return common.returnResult(false, 503, 'Could not give this order a number right now. Please try again.');
@@ -1506,7 +1521,7 @@ const saveEdit = async (vendorId, order, update, built, snapshot, stockTracked, 
  * @param {Object} data - validated updateOrderSchema, ids decoded
  * @returns returnResult - meta { order: { _id, orderNumber, totalQuantity, totalAmount } }
  */
-const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData, companyMasterData }) => {
+const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData, companyMasterData, actorName = null }) => {
     try {
         return await withOrderLock(vendorId, orderId, async () => {
             try {
@@ -1549,8 +1564,12 @@ const updateOrder = async (vendorId, orderId, data, userId, { websiteMasterData,
                     updatedBy: userId || null
                 };
                 const saved = await saveEdit(vendorId, order, update, built, snapshot, features.fabricStock, userId);
-                if (saved?.isSuccess) await orderProgressService.syncAfterOrderEdit(vendorId, order._id);
-                return saved;
+                if (!saved?.isSuccess) return saved;
+                await orderProgressService.syncAfterOrderEdit(vendorId, order._id);
+                const note = await customerMeasurementService.syncFromOrder(
+                    vendorId, { ...order, ...update, _id: order._id }, data.items, { _id: userId, name: actorName }, websiteMasterData, companyMasterData
+                );
+                return { ...saved, meta: { ...saved.meta, measurementsNote: note.trim() || null } };
             } catch (err) {
                 throw err;
             }

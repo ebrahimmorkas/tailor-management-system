@@ -18,11 +18,15 @@ import {
  * @param {Object} opts.limits - { noteMaxLength }
  * @param {Function} opts.onChanged - reload after any change
  * @param {Function} [opts.onMessage] - (message) => void, e.g. toast.success
+ * @param {Function} [opts.onClose] - after any dialog closes (saved or cancelled)
  */
-const useAssignmentActions = ({ can, today, limits, onChanged, onMessage }) => {
+const useAssignmentActions = ({ can, today, limits, onChanged, onMessage, onClose }) => {
   // { type: 'give'|'receive'|'edit'|'reassign'|'cancel'|'details', assignment }
   const [open, setOpen] = useState(null);
-  const close = () => setOpen(null);
+  const close = () => {
+    setOpen(null);
+    onClose?.();
+  };
   const done = (message, closeIt = true) => {
     if (message && onMessage) onMessage(message);
     if (closeIt) close();

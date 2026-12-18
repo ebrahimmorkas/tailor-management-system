@@ -419,6 +419,38 @@ const companyMasterSchema = new mongoose.Schema({
     },
     // End of Work Master
 
+    // Customer Measurements
+    // Off here (but on in WebsiteMaster and the module assigned) = this vendor
+    // can only READ saved measurements - no changes, and orders do not save
+    // to them (they still fill from them). Missing = off.
+    isCustomerMeasurementsFeatureOn: {
+        type: Boolean
+    },
+    // Several named profiles (Self, Son...) for one sub type. Off = one
+    // profile per sub type (the shop makes separate bills per person
+    // instead). Several measurement sets on one order are never affected.
+    isMultipleMeasurementProfilesOn: {
+        type: Boolean,
+        default: false
+    },
+    // End of Customer Measurements
+
+    // Audit Trail (paid): changes are recorded and the owner can read them
+    // only when this AND WebsiteMaster's flag are on. Missing = off.
+    isAuditTrailFeatureOn: {
+        type: Boolean
+    },
+    // Days a log entry is kept before it is deleted automatically (set by the
+    // platform owner - longer costs database storage). Applies to entries
+    // recorded from then on.
+    auditLogRetentionDays: {
+        type: Number,
+        default: 60,
+        min: 7,
+        max: 730
+    },
+    // End of Audit Trail
+
     // Orders
     // No defaults on purpose: the platform owner sets both per vendor. A
     // CompanyMaster without them = feature off and a limit of 0.

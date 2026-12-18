@@ -17,6 +17,7 @@ import {
     listOrdersQuerySchema,
     deleteOrderQuerySchema
 } from '../middlewares/validations/orderValidations.js';
+import { customerIdParamSchema, prefetchQuerySchema } from '../middlewares/validations/customerMeasurementValidations.js';
 
 // Every route: logged-in owner or staff + ORDERS module assigned.
 //   read  (list, view)      - Orders on in WebsiteMaster + 'view'
@@ -75,6 +76,19 @@ router.post(
     checkFeatureAccess(CUSTOMERS_FLAG, 'write'),
     validate(createOrderCustomerSchema, 'body'),
     orderController.createCustomer
+);
+
+// What a new order can be filled from once its customer is picked: their
+// saved measurements (when Customer Measurements is readable - the service
+// checks) and their newest order. ORDERS create / edit alone is enough.
+router.get(
+    '/get-customer-prefetch/:customerId',
+    ...orderScreen,
+    customersModule,
+    checkFeatureAccess(CUSTOMERS_FLAG, 'read'),
+    validate(customerIdParamSchema, 'params'),
+    validate(prefetchQuerySchema, 'query'),
+    orderController.getCustomerPrefetch
 );
 
 // --- Orders list / view -----------------------------------------------------

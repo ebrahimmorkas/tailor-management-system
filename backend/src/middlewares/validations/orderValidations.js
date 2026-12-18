@@ -4,6 +4,7 @@ import { CUSTOMER_EMAIL_MAX_LENGTH } from '../../models/Customer.js';
 import { sanitizeText } from './measurementMasterValidations.js';
 import { CUSTOMER_SEARCH_MODES, createCustomerSchema } from './customerValidations.js';
 import { encodedId } from './common/encodedIdValidations.js';
+import { PROFILE_NAME_MAX_LENGTH } from '../../models/CustomerMeasurement.js';
 import { ORDER_NUMBER_MAX_LENGTH, FABRIC_SOURCES, PAYMENT_METHOD_VALUES, SET_KEY_MAX_LENGTH, ORDER_WORK_STAGE_VALUES } from '../../models/Order.js';
 
 // What one order item may hold. A sub type (or a cloth without sub types) has
@@ -223,8 +224,30 @@ export const setKeyField = (label = 'Measurement') => Joi.string().trim().max(SE
         'any.required': '{{#label}} is required.'
     });
 
+// What to do with the customer's saved measurements (Customer Measurements)
+// for this set once the order is saved:
+//   SKIP - leave them alone
+//   SAVE - save the set's measurements + description to profileId (or, with
+//          none, to the sub type's profile / a new one). scope: ALL = the
+//          profile for every sub type sharing it; ONLY_THIS = this sub type
+//          gets its own profile with these values.
+//   name - a new profile's name (several profiles per sub type only).
+export const PROFILE_SET_ACTIONS = Object.freeze(['SKIP', 'SAVE']);
+export const PROFILE_SET_SCOPES = Object.freeze(['ALL', 'ONLY_THIS']);
+const setProfile = Joi.object({
+    action: Joi.string().valid(...PROFILE_SET_ACTIONS).required().label('Saved measurements action')
+        .messages({ 'any.only': 'Saved measurements: choose to save or skip.' }),
+    profileId: encodedId('Saved measurement').allow(null).default(null),
+    scope: Joi.string().valid(...PROFILE_SET_SCOPES).default('ALL').label('Saved measurements scope')
+        .messages({ 'any.only': 'Saved measurements: choose this sub type only, or every sub type sharing them.' }),
+    name: Joi.string().trim().max(PROFILE_NAME_MAX_LENGTH).allow('', null).empty(['', null]).default(null)
+        .label('Profile name')
+        .messages({ 'string.max': `{{#label}} must be at most ${PROFILE_NAME_MAX_LENGTH} characters long.` })
+}).allow(null).default(null);
+
 const measurementSet = Joi.object({
     key: setKeyField().allow(null).default(null),
+    profile: setProfile,
     quantity: wholeNumber('Quantity', ORDER_LIMITS.quantityMin, ORDER_LIMITS.quantityMax).required(),
     description: Joi.string().trim().max(ORDER_LIMITS.descriptionMaxLength).allow('', null).empty(['', null]).default(null)
         .label('Description')

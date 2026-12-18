@@ -35,13 +35,14 @@ export const setItemFlow = (orderId, clothTypeId, flowId) =>
 
 /**
  * Give one work's pieces to one or more workers at once.
- * @param {Object} values - { workId, shares: [{ workerId,
+ * @param {Object} values - { workId, fromWorkId (moving on from this work; optional), shares: [{ workerId,
  *   lines: [{ clothTypeId, subTypeId, setKey, pieces }], priority, startDate, endDate, givenDate }] }
  */
 export const assignWork = (orderId, values) => apiRequest(`${BASE}/assign-work/${id(orderId)}`, {
   method: 'POST',
   body: {
     workId: values.workId,
+    fromWorkId: values.fromWorkId || null,
     shares: values.shares.map((share) => ({
       workerId: share.workerId,
       lines: toLines(share.lines),
@@ -104,6 +105,13 @@ export const reassignAssignment = (assignmentId, workerId, note) =>
 
 // --- Dashboard / My Work -----------------------------------------------------------
 
+/**
+ * The shop dashboard.
+ * @returns {Promise<{ today, limits, cards: { readyOrders },
+ *   steps: [{ work: { _id, name, workLocation }, done, tentative, rows: [{ orderId, orderNumber, customerName,
+ *   customerPhone, deliveryDate, clothTypeId, clothTypeName, subTypeId, subTypeName, setKey, setNumber, quantity,
+ *   done, tentative, nextWork: { _id, name }, dueBack: [assignment] }] }] }>}
+ */
 export const getDashboard = (signal) => apiRequest(`${BASE}/get-dashboard`, { signal });
 
 /**

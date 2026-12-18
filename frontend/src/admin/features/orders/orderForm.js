@@ -452,8 +452,10 @@ export const formStateFromOrder = (order) => {
  * The create-order body (see backend createOrderSchema): only what was
  * picked / typed - every price is worked out again on the server.
  * Tags of a kind that is not included (hidden) are left out.
+ * profileOf(typeId, blockKey, set, index) - each set's saved-measurement
+ * choice ({ action, profileId, scope, name }); none = not sent.
  */
-export const buildOrderPayload = ({ orderNumber, customer, deliveryDate, payment, selectedTypeIds, sections, available, fabricCatalog }) => ({
+export const buildOrderPayload = ({ orderNumber, customer, deliveryDate, payment, selectedTypeIds, sections, available, fabricCatalog, profileOf = null }) => ({
   orderNumber: orderNumber || null,
   customerId: customer?._id || null,
   deliveryDate,
@@ -471,8 +473,9 @@ export const buildOrderPayload = ({ orderNumber, customer, deliveryDate, payment
         return {
           subTypeId: key === BASE_BLOCK ? null : key,
           amount: block.amount === null ? null : (priceTextToCents(block.amount) ?? 0) / 100,
-          sets: block.sets.map((set) => ({
+          sets: block.sets.map((set, setIndex) => ({
             ...(set.savedKey ? { key: set.savedKey } : {}),
+            ...(profileOf ? { profile: profileOf(typeId, key, set, setIndex) } : {}),
             quantity: Number(set.quantity),
             description: set.description.trim() || null,
             measurements: Object.entries(set.values)

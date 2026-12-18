@@ -63,6 +63,11 @@ const WEBSITE_MASTER = {
     // Orders
     isOrderFeatureOn: true,
 
+    // Customer Measurements
+    isCustomerMeasurementsFeatureOn: true,
+    isMultipleMeasurementProfilesOn: true,
+    isAuditTrailFeatureOn: true,
+
     // Storage: every vendor without a provider of their own uses this
     // server's disk until a cloud account is set up in .env.
     mainImageService: STORAGE_PROVIDERS.LOCAL,

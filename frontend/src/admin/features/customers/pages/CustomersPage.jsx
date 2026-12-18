@@ -13,6 +13,7 @@ import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
+import CustomerMeasurementsModal from '../../customerMeasurements/components/CustomerMeasurementsModal';
 import { formatZonedDate } from '../../../../utils/zonedDate';
 
 const SORT_OPTIONS = [
@@ -56,6 +57,9 @@ const labelOf = (row) => row.name || `Bill ${row.billNumber}`;
  */
 const CustomersPage = () => {
   const access = useModuleAccess('CUSTOMERS');
+  // Saved measurements open from a customer's row (Customer Measurements 'view').
+  const canSeeMeasurements = useModuleAccess('CUSTOMER_MEASUREMENTS').can('view');
+  const [measurementsOf, setMeasurementsOf] = useState(null);
   const toast = useToast();
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [searchInput, setSearchInput] = useState('');
@@ -201,6 +205,7 @@ const CustomersPage = () => {
   ];
 
   const actions = [
+    canSeeMeasurements && { label: 'Measurements', variant: 'ghost', onClick: (row) => setMeasurementsOf(row) },
     canEdit && { label: 'Edit', variant: 'secondary', onClick: (row) => setFormState({ open: true, customer: row }), disabled: (row) => busyId === row._id },
     canChangeStatus && {
       label: 'Deactivate',
@@ -358,6 +363,8 @@ const CustomersPage = () => {
           <span className="font-mono">{pendingDelete?.billNumber}</span> can never be used again.
         </p>
       </Modal>
+
+      {measurementsOf && <CustomerMeasurementsModal customer={measurementsOf} onClose={() => setMeasurementsOf(null)} />}
     </div>
   );
 };

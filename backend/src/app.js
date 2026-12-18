@@ -1,3 +1,5 @@
+// Must come before anything that loads a model (Audit Trail recorder).
+import './models/common/registerAuditPlugin.js';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -14,6 +16,7 @@ import moduleMasterRoutes from './routes/moduleMasterRoutes.js';
 import companyMasterRoutes from './routes/companyMasterRoutes.js';
 import measurementMasterRoutes from './routes/measurementMasterRoutes.js';
 import customerRoutes from './routes/customerRoutes.js';
+import customerMeasurementRoutes from './routes/customerMeasurementRoutes.js';
 import companySettingsRoutes from './routes/companySettingsRoutes.js';
 import typesOfClothesRoutes from './routes/typesOfClothesRoutes.js';
 import roleMasterRoutes from './routes/roleMasterRoutes.js';
@@ -27,6 +30,7 @@ import orderRoutes from './routes/orderRoutes.js';
 import workMasterRoutes from './routes/workMasterRoutes.js';
 import workAssignmentRoutes from './routes/workAssignmentRoutes.js';
 import myWorkRoutes from './routes/myWorkRoutes.js';
+import auditTrailRoutes from './routes/auditTrailRoutes.js';
 
 const app = express();
 
@@ -127,6 +131,7 @@ app.use('/api/modules', moduleMasterRoutes);
 app.use('/api/company-master', companyMasterRoutes);
 app.use('/api/measurement-master', measurementMasterRoutes);
 app.use('/api/customers', customerRoutes);
+app.use('/api/customer-measurements', customerMeasurementRoutes);
 app.use('/api/company-settings', companySettingsRoutes);
 app.use('/api/types-of-clothes', typesOfClothesRoutes);
 app.use('/api/role-master', roleMasterRoutes);
@@ -140,6 +145,7 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/work-master', workMasterRoutes);
 app.use('/api/work-assignments', workAssignmentRoutes);
 app.use('/api/my-work', myWorkRoutes);
+app.use('/api/audit-trail', auditTrailRoutes);
 
 // Must stay after every route.
 app.use(notFound);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Table from '../../../../components/common/tables/table';
 import Pagination from '../../../../components/common/Pagination/Pagination';
@@ -8,13 +8,14 @@ import Dropdown from '../../../../components/common/DropDown/Dropdown';
 import Checkbox from '../../../../components/common/Checkbox/Checkbox';
 import Spinner from '../../../../components/common/Spinner/Spinner';
 import EmptyState from '../../../../components/common/EmptyState/EmptyState';
+import Accordion from '../../../../components/common/Accordion/Accordion';
 import { useToast } from '../../../../components/common/Toast';
 import { useModuleAccess } from '../../../modules/hooks/useModuleAccess';
 import { WORK_LOCATION_OPTIONS, WORK_LOCATION_BADGE, workLocationLabel } from '../../workMaster/constants/workLocation';
 import * as api from '../api/workAssignmentApi';
 import useAssignmentActions from '../hooks/useAssignmentActions';
 import {
-  STATUS_FILTER_OPTIONS, SORT_OPTIONS, PRIORITIES, STATUS_BADGE, PRIORITY_BADGE, statusLabel, priorityLabel, setLabel, formatDay, isOutHouse,
+  STATUS_FILTER_OPTIONS, SORT_OPTIONS, PRIORITIES, STATUS_BADGE, PRIORITY_BADGE, statusLabel, priorityLabel, setLabel, formatDay, isOutHouse, isOpen,
 } from '../constants/workAssignment';
 import OrderCustomerLabel from '../../../../components/common/OrderCustomerLabel';
 
@@ -25,6 +26,33 @@ const DEFAULT_FILTERS = {
   search: '', workStatus: 'open', workId: '', workerId: '', workLocation: 'all', priority: 'all', overdue: false, sortBy: 'newest',
 };
 const SEARCH_DEBOUNCE_MS = 300;
+
+// The page's work per order, in the order the rows came (the sort picked).
+const groupByOrder = (assignments) => {
+  const groups = new Map();
+  assignments.forEach((a) => {
+    if (!groups.has(a.orderId)) {
+      groups.set(a.orderId, {
+        orderId: a.orderId, orderNumber: a.orderNumber, customerName: a.customerName, customerPhone: a.customerPhone, rows: [],
+      });
+    }
+    groups.get(a.orderId).rows.push(a);
+  });
+  return [...groups.values()];
+};
+
+// "3 works · 14 pcs open · 1 late" for a group's header.
+const GroupSummary = ({ rows }) => {
+  const openPieces = rows.reduce((sum, a) => sum + (isOpen(a) ? a.pieces - a.completedPieces : 0), 0);
+  const late = rows.filter((a) => a.isOverdue).length;
+  return (
+    <span className="flex flex-wrap items-center gap-1.5 text-xs font-normal text-gray-600">
+      <Badge size="sm" variant="gray">{rows.length} work{rows.length === 1 ? '' : 's'}</Badge>
+      {openPieces > 0 && <Badge size="sm" variant="blue">{openPieces} pcs open</Badge>}
+      {late > 0 && <Badge size="sm" variant="red">{late} late</Badge>}
+    </span>
+  );
+};
 
 // Filters can come in the URL (?workerId=..&workLocation=OUT_HOUSE&overdue=1), e.g. from the dashboard.
 const filtersFromUrl = (params) => ({
@@ -58,6 +86,7 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [options, setOptions] = useState({ works: [], workers: [] });
+  const [openOrders, setOpenOrders] = useState([]);
   const reload = useCallback(() => setReloadKey((k) => k + 1), []);
 
   useEffect(() => {
@@ -97,6 +126,8 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
     return () => controller.abort();
   }, [filters, page, pageSize, reloadKey]);
 
+  const groups = useMemo(() => groupByOrder(data.assignments), [data.assignments]);
+
   const work = useAssignmentActions({ can: access.can, today: data.today, limits: data.limits, onChanged: reload, onMessage: toast.success });
 
   const updateFilter = (key, value) => {
@@ -115,13 +146,8 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
   const actions = [{ label: 'Work', variant: 'ghost', onClick: openOrderWork }, ...work.actions];
   const { pagination } = data;
 
+  // The order is the group's header, so rows start at the measurement.
   const columns = [
-    {
-      key: 'order',
-      label: 'Customer',
-      width: '180px',
-      render: (a) => <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />,
-    },
     { key: 'set', label: 'Measurement', render: (a) => <span className="text-gray-900">{setLabel(a, true)}</span> },
     {
       key: 'work',
@@ -162,10 +188,9 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
   const mobileCard = (a) => (
     <div className="space-y-1">
       <div className="flex items-start justify-between gap-2">
-        <OrderCustomerLabel layout="stacked" name={a.customerName} phone={a.customerPhone} orderNumber={a.orderNumber} />
+        <p className="text-sm font-medium text-gray-900">{setLabel(a, true)}</p>
         <Badge variant={STATUS_BADGE[a.workStatus]} dot>{statusLabel(a)}</Badge>
       </div>
-      <p className="text-sm font-medium text-gray-900">{setLabel(a, true)}</p>
       <p className="text-sm text-gray-700">{a.workName} → {a.workerName} · {a.completedPieces}/{a.pieces} {isOutHouse(a) ? 'returned' : 'done'}</p>
       <p className={`text-xs ${a.isOverdue ? 'font-semibold text-red-600' : 'text-gray-500'}`}>
         {workLocationLabel(a.workLocation)} · Given {formatDay(a.givenDate)} · Due {formatDay(a.endDate)} · {priorityLabel(a.priority)}
@@ -226,24 +251,57 @@ const WorkAssignmentsPage = ({ ordersPath }) => {
       <div className="rounded-xl border border-gray-200 bg-white">
         {loadError ? (
           <EmptyState title="Could not load the work" description={loadError} action={<Button variant="outline" onClick={reload}>Try again</Button>} />
-        ) : (
-          <Table
-            columns={columns}
-            data={data.assignments}
-            keyField="_id"
-            actions={actions}
-            loading={loading}
-            renderMobileCard={mobileCard}
-            loadingComponent={<div className="flex justify-center py-10"><Spinner /></div>}
-            emptyComponent={(
-              <EmptyState
-                size="sm"
-                title={hasActiveFilters ? 'No work matches your filters' : 'No work given yet'}
-                description={hasActiveFilters ? 'Try changing or clearing the filters.' : 'Open an order and use “Work” to give its pieces to your workers.'}
-              />
-            )}
-            caption="Work given"
+        ) : loading ? (
+          <div className="flex justify-center py-10"><Spinner /></div>
+        ) : groups.length === 0 ? (
+          <EmptyState
+            size="sm"
+            title={hasActiveFilters ? 'No work matches your filters' : 'No work given yet'}
+            description={hasActiveFilters ? 'Try changing or clearing the filters.' : 'Open an order and use “Work” to give its pieces to your workers.'}
           />
+        ) : (
+          <div className="space-y-2 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <p className="text-xs text-gray-500">Work grouped by order. Tap an order to see its work.</p>
+              <div className="flex gap-3">
+                <button type="button" className="text-xs font-medium text-blue-600 hover:underline" onClick={() => setOpenOrders(groups.map((g) => g.orderId))}>
+                  Open all
+                </button>
+                <button type="button" className="text-xs font-medium text-blue-600 hover:underline" onClick={() => setOpenOrders([])}>
+                  Close all
+                </button>
+              </div>
+            </div>
+            <Accordion
+              id="assignment-orders"
+              variant="separated"
+              allowMultiple
+              openKeys={openOrders}
+              onChange={setOpenOrders}
+              itemClassName="bg-white transition-colors"
+              openItemClassName="border-blue-300! bg-blue-50/60 shadow-sm ring-1 ring-blue-200"
+              panelClassName="mx-2 mb-2 overflow-hidden rounded-lg border border-gray-200 bg-white"
+              items={groups.map((group) => ({
+                key: group.orderId,
+                title: (
+                  <span className="flex min-w-0 flex-1 flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                    <OrderCustomerLabel layout="stacked" name={group.customerName} phone={group.customerPhone} orderNumber={group.orderNumber} />
+                    <GroupSummary rows={group.rows} />
+                  </span>
+                ),
+                content: (
+                  <Table
+                    columns={columns}
+                    data={group.rows}
+                    keyField="_id"
+                    actions={actions}
+                    renderMobileCard={mobileCard}
+                    caption={`Work given on order ${group.orderNumber}`}
+                  />
+                ),
+              }))}
+            />
+          </div>
         )}
         {pagination && pagination.total > 0 && !loadError && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3">

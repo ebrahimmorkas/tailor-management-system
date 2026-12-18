@@ -4,6 +4,7 @@ import * as api from '../api/ordersApi';
 import ClothSection, { ClothSectionTitle } from '../components/ClothSection';
 import { clothColorAt } from '../orderColors';
 import CustomerPicker from '../../customers/components/CustomerPicker';
+import useOrderProfiles from '../hooks/useOrderProfiles';
 import {
   createSection,
   withSubTypes,
@@ -241,6 +242,13 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   // Meters every other fabric row of this order takes from each roll.
   const getRollUsage = useCallback((lineId) => rollUsage(latest.current.sections, lineId), []);
 
+  // The customer's saved measurements: prefetching, each set's choice, saving.
+  const profilesUi = useOrderProfiles({
+    isEdit, orderId, customer, data, typeById, subTypesEnabled, designCatalog, fabricCatalog,
+    latest, setSections, setSelectedTypeIds,
+  });
+  const { prefillNewSection, prefillNewBlocks } = profilesUi;
+
   // --- Clothes ------------------------------------------------------------
   const applyTypes = useCallback((nextIds) => {
     setSelectedTypeIds(nextIds);
@@ -252,11 +260,11 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     setSections((prev) => {
       const next = {};
       nextIds.forEach((id) => {
-        next[id] = prev[id] || createSection(typeById.get(id), subTypesEnabled, fabricsOn);
+        next[id] = prev[id] || prefillNewSection(createSection(typeById.get(id), subTypesEnabled, fabricsOn), id);
       });
       return next;
     });
-  }, [typeById, subTypesEnabled, fabricsOn]);
+  }, [typeById, subTypesEnabled, fabricsOn, prefillNewSection]);
 
   const requestTypes = useCallback((nextIds) => {
     const { selectedTypeIds: current, sections: currentSections } = latest.current;
@@ -277,9 +285,10 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     setSections((prev) => {
       const section = prev[typeId];
       if (!section) return prev;
-      return { ...prev, [typeId]: withSubTypes(section, nextIds, fabricsOn) };
+      const added = nextIds.filter((id) => !section.blocks[id]);
+      return { ...prev, [typeId]: prefillNewBlocks(withSubTypes(section, nextIds, fabricsOn), typeId, added) };
     });
-  }, [fabricsOn]);
+  }, [fabricsOn, prefillNewBlocks]);
 
   const requestSubTypes = useCallback((typeId, nextIds) => {
     const section = latest.current.sections[typeId];
@@ -320,7 +329,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   const changeSetValue = useCallback((typeId, blockKey, setId, measurementId, value) => {
     if (!limits) return;
     const text = value.slice(0, limits.measurementValueMaxLength);
-    updateSet(typeId, blockKey, setId, (set) => ({ ...set, values: { ...set.values, [measurementId]: text } }));
+    updateSet(typeId, blockKey, setId, (set) => ({ ...set, touched: true, values: { ...set.values, [measurementId]: text } }));
   }, [limits, updateSet]);
 
   const changeSetField = useCallback((typeId, blockKey, setId, field, rawValue) => {
@@ -334,7 +343,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       if (field === 'quantity' && set.fabrics.length === 1 && value) {
         return { ...set, quantity: value, fabrics: [{ ...set.fabrics[0], pieces: value }] };
       }
-      return { ...set, [field]: value };
+      return { ...set, [field]: value, ...(field === 'description' ? { touched: true } : {}) };
     });
   }, [limits, updateSet]);
 
@@ -499,7 +508,8 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
     focusField(problem.fieldId);
   };
 
-  const handleSave = async () => {
+  // scopes: the answers to "all sub types or only this one" (asked first when needed).
+  const handleSave = async (scopes = null) => {
     const found = collectProblems();
     if (found.length) {
       setShowProblems(true);
@@ -509,6 +519,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       return;
     }
     setShowProblems(false);
+    if (!scopes && profilesUi.askScopes((answers) => handleSave(answers))) return;
     setSaving(true);
     setSaveError('');
     try {
@@ -521,13 +532,14 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
         sections,
         available: designsAvailable,
         fabricCatalog,
+        profileOf: profilesUi.profileOfFor(scopes || {}),
       });
       if (isEdit) {
         // The order number never changes - it is not sent.
         const { customerId, items, deliveryDate: day, payment: paid } = payload;
         const result = await api.updateOrder(orderId, { customerId, items, deliveryDate: day, payment: paid });
         rollsCache.current.clear();
-        toast.success(`${orderCustomerText({ name: customer?.name, orderNumber: result.orderNumber || editedOrder?.orderNumber })} updated.`);
+        toast.success(`${orderCustomerText({ name: customer?.name, orderNumber: result.orderNumber || editedOrder?.orderNumber })} updated.${result.measurementsNote ? ` ${result.measurementsNote}` : ''}`);
         navigate(`${basePath}/${encodeURIComponent(orderId)}`);
         return;
       }
@@ -536,7 +548,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
       const savedLabel = orderCustomerText({ name: customer?.name, orderNumber: result.orderNumber });
       setLastSaved({ _id: result._id, orderNumber: result.orderNumber, label: savedLabel, totalAmount: result.totalAmount });
       resetForm();
-      toast.success(`${savedLabel} saved.`);
+      toast.success(`${savedLabel} saved.${result.measurementsNote ? ` ${result.measurementsNote}` : ''}`);
       // Fresh fabric stock for the next order.
       if (fabricsOn) setReloadKey((k) => k + 1);
     } catch (err) {
@@ -716,6 +728,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
           onAddSet={addSet}
           onRemoveSet={requestRemoveSet}
           onCopySet={requestCopySet}
+          renderSetExtra={profilesUi.renderSetExtra}
           reveal={reveal?.[typeId]}
         />
       ),
@@ -844,7 +857,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
             </span>
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
               <span className="text-gray-500">{customer ? `For ${customer.name || `Bill ${customer.billNumber}`}` : 'No customer chosen yet'}</span>
-              <Button onClick={handleSave} loading={saving} loadingText="Saving…">{isEdit ? 'Save changes' : 'Save order'}</Button>
+              <Button onClick={() => handleSave()} loading={saving} loadingText="Saving…">{isEdit ? 'Save changes' : 'Save order'}</Button>
             </div>
           </div>
           {problems.length > 0 && (
@@ -880,6 +893,8 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
           )}
         </div>
       )}
+
+      {profilesUi.dialogs}
 
       <ConfirmDialog
         isOpen={!!pendingRemoval}

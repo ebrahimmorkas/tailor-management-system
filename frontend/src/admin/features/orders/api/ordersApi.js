@@ -31,6 +31,16 @@ export const searchCustomers = (params, signal) => {
   return apiRequest(`${BASE}/search-customers?${query.toString()}`, { signal });
 };
 
+/**
+ * What a new order can be filled from once its customer is picked.
+ * excludeOrderId - editing: that order itself is not "the last order".
+ * @returns {Promise<{ access: { read, write, multiple }, profiles: Array, lastOrder: Object|null }>}
+ */
+export const getCustomerPrefetch = (customerId, { excludeOrderId = null } = {}, signal) => {
+  const query = excludeOrderId ? `?excludeOrderId=${encodeURIComponent(excludeOrderId)}` : '';
+  return apiRequest(`${BASE}/get-customer-prefetch/${encodeURIComponent(customerId)}${query}`, { signal });
+};
+
 /** A new customer typed on the order screen - saved straight away. */
 export const createCustomer = (customer) =>
   apiRequest(`${BASE}/create-customer`, { method: 'POST', body: customer });

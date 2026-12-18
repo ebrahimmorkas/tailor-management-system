@@ -69,7 +69,14 @@ export const UndoIcon = () => (
   <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M9 15L3 9m0 0l6-6M3 9h12a6 6 0 010 12h-3" /></Svg>
 );
 
+// A ruler: a customer's saved measurements.
+export const MeasurementsIcon = () => (
+  <Svg><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 15.75l12-12 4.5 4.5-12 12-4.5-4.5zM7.5 12l1.5 1.5M10.5 9l1.5 1.5M13.5 6l1.5 1.5" /></Svg>
+);
+
 const ICONS_BY_LABEL = {
+  measurements: MeasurementsIcon,
+  'saved measurements': MeasurementsIcon,
   edit: EditIcon,
   delete: DeleteIcon,
   remove: DeleteIcon,

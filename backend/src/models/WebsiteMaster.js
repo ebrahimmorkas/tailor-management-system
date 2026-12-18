@@ -151,6 +151,25 @@ const websiteMasterSchema = new mongoose.Schema({
         type: Boolean
     },
 
+    // Customer Measurements (saved measurement profiles per customer)
+    // Off here = the module is unavailable to every vendor: no read, no
+    // write, and orders neither fill from nor save to profiles. Missing = off.
+    isCustomerMeasurementsFeatureOn: {
+        type: Boolean
+    },
+    // Several named profiles (Self, Son...) for one sub type. Off here = one
+    // profile per sub type for every vendor. Missing = off.
+    isMultipleMeasurementProfilesOn: {
+        type: Boolean
+    },
+
+    // Audit Trail - who changed what (old -> new), logins and logouts; only
+    // the vendor's owner sees it. Off here = nothing recorded for any vendor
+    // and the page is hidden. Missing = off.
+    isAuditTrailFeatureOn: {
+        type: Boolean
+    },
+
     // Storage (images / videos / files) - see services/storageCredentialsService.js
     // main<Area>Service: the website's default provider, used (with the
     // platform's own .env account) when a vendor has chosen none, or for

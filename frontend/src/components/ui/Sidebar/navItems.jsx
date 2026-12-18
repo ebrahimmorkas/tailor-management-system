@@ -2,6 +2,7 @@ import {
   DashboardIcon,
   CustomersIcon,
   MeasurementsIcon,
+  CustomerMeasurementsIcon,
   ClothesIcon,
   OrdersIcon,
   CompanySettingsIcon,
@@ -15,6 +16,7 @@ import {
   WorkIcon,
   AssignmentIcon,
   MyWorkIcon,
+  AuditTrailIcon,
 } from './icons';
 
 // moduleCode ties each nav item to its backend ModuleMaster.code (see
@@ -27,6 +29,7 @@ import {
 export const DEFAULT_NAV_ITEMS = [
   { key: 'dashboard', path: 'dashboard', label: 'Dashboard', icon: DashboardIcon, moduleCode: 'DASHBOARD' },
   { key: 'customers', path: 'customers', label: 'Customers', icon: CustomersIcon, moduleCode: 'CUSTOMERS' },
+  { key: 'customerMeasurements', path: 'customer-measurements', label: 'Customer Measurements', icon: CustomerMeasurementsIcon, moduleCode: 'CUSTOMER_MEASUREMENTS' },
   { key: 'measurementMaster', path: 'measurement-master', label: 'Measurement Master', icon: MeasurementsIcon, moduleCode: 'MEASUREMENT_MASTER' },
   { key: 'typesOfClothes', path: 'types-of-clothes', label: 'Types of Clothes', icon: ClothesIcon, moduleCode: 'TYPES_OF_CLOTHES' },
   { key: 'embroideryMaster', path: 'embroidery-master', label: 'Embroidery Master', icon: EmbroideryIcon, moduleCode: 'EMBROIDERY_MASTER' },
@@ -40,6 +43,7 @@ export const DEFAULT_NAV_ITEMS = [
   { key: 'myWork', path: 'my-work', label: 'My Work', icon: MyWorkIcon, moduleCode: 'MY_WORK' },
   { key: 'roleMaster', path: 'role-master', label: 'Role Master', icon: RoleIcon, moduleCode: 'ROLE_MASTER' },
   { key: 'users', path: 'users', label: 'Users', icon: StaffUsersIcon, moduleCode: 'USERS' },
+  { key: 'auditTrail', path: 'audit-trail', label: 'Audit Trail', icon: AuditTrailIcon, moduleCode: 'AUDIT_TRAIL' },
   { key: 'companySettings', path: 'company-settings', label: 'Company Settings', icon: CompanySettingsIcon, moduleCode: 'COMPANY_SETTINGS' },
 ];
 

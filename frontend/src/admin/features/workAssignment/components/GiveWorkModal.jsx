@@ -34,13 +34,20 @@ const earlierStepsNote = (item, set, workId) => {
  * @param {Object} props.item - the cloth ({ clothTypeName, flow })
  * @param {Object} props.set - the measurement set ({ quantity, works, ... })
  * @param {string} [props.workId] - the work to give; empty = pick one here
+ * @param {string} [props.initialWorkId] - picked first, still changeable (when workId is empty)
+ * @param {string} [props.fromWorkId] - moving the pieces on from this work (an Out House one's pieces
+ *   still out are taken as returned)
+ * @param {number} [props.suggestedPieces] - pieces filled in for a single worker (default: all left)
+ * @param {React.ReactNode} [props.intro] - shown under the order / measurement box
  * @param {Function} props.onClose
  * @param {(message: string) => void} props.onAssigned
  */
-const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onAssigned }) => {
+const GiveWorkModal = ({
+  data, item, set, workId: fixedWorkId = '', initialWorkId = '', fromWorkId = '', suggestedPieces = 0, intro = null, onClose, onAssigned,
+}) => {
   const toastErrors = useErrorToast();
   const activeWorks = useMemo(() => data.works.filter((w) => w.status === 'A'), [data.works]);
-  const [workId, setWorkId] = useState(fixedWorkId);
+  const [workId, setWorkId] = useState(fixedWorkId || initialWorkId);
   const [workers, setWorkers] = useState({ status: 'idle', list: [], error: '' });
   const [split, setSplit] = useState({});
   // workerId -> what was changed from the defaults (planOf).
@@ -63,7 +70,8 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
         const list = result.workers || [];
         setWorkers({ status: 'ready', list, error: '' });
         // Only one person does this work: pick them with every piece.
-        if (list.length === 1 && left > 0) setSplit({ [list[0]._id]: String(left) });
+        const fill = suggestedPieces > 0 ? Math.min(left, suggestedPieces) : left;
+        if (list.length === 1 && fill > 0) setSplit({ [list[0]._id]: String(fill) });
       })
       .catch((err) => {
         if (err?.name === 'AbortError') return;
@@ -129,6 +137,7 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
     try {
       const result = await api.assignWork(data.order._id, {
         workId,
+        fromWorkId: fromWorkId || null,
         shares: allocatedRows(split).map(({ key, quantity }) => ({ workerId: key, lines: [{ ...line, pieces: quantity }], ...planOf(key) })),
       });
       onAssigned(result?.message || 'Work given.');
@@ -166,6 +175,8 @@ const GiveWorkModal = ({ data, item, set, workId: fixedWorkId = '', onClose, onA
             {work && <> · <span className="font-semibold text-gray-900">{left} left to give</span></>}
           </p>
         </div>
+
+        {intro}
 
         {errors.form && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{errors.form}</p>}
 

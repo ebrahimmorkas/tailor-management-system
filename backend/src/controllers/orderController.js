@@ -1,3 +1,5 @@
+import customerMeasurementService from '../services/customerMeasurementService.js';
+import { formatProfile, formatLastOrder } from './customerMeasurementController.js';
 import orderService from '../services/orderService.js';
 import recordImagesService from '../services/common/recordImagesService.js';
 import { ORDER_LIMITS } from '../middlewares/validations/orderValidations.js';
@@ -153,6 +155,30 @@ const createCustomer = async (req, res) => {
     }
 };
 
+const getCustomerPrefetch = async (req, res) => {
+    try {
+        const customerId = common.tryDecodeId(req.params.customerId);
+        const excludeOrderId = req.query.excludeOrderId ? common.tryDecodeId(req.query.excludeOrderId) : null;
+        if (!customerId || (req.query.excludeOrderId && !excludeOrderId)) {
+            return common.sendError(res, 400, 'Invalid customer.');
+        }
+        const result = await customerMeasurementService.fetchPrefetch(
+            req.vendorId, customerId, req.websiteMasterData, req.companyMasterData, { excludeOrderId }
+        );
+        if (!result.isSuccess) {
+            return common.sendError(res, result.statusCode, result.message);
+        }
+        const { access, profiles, lastOrder } = result.meta;
+        return common.sendSuccess(res, result.statusCode, result.message, {
+            access,
+            profiles: profiles.map(formatProfile),
+            lastOrder: formatLastOrder(lastOrder)
+        });
+    } catch (error) {
+        logger.logException('orderController: getCustomerPrefetch - Exception while fetching customer data', { error });
+    }
+};
+
 const getFabricRolls = async (req, res) => {
     try {
         const fabricId = common.tryDecodeId(req.params.id);
@@ -200,6 +226,7 @@ const decodeOrderBody = (body) => {
                     subTypeId: id(block.subTypeId),
                     sets: block.sets.map((set) => ({
                         ...set,
+                        profile: set.profile ? { ...set.profile, profileId: id(set.profile.profileId) } : null,
                         measurements: set.measurements.map((m) => ({ ...m, measurementId: id(m.measurementId) })),
                         embroideries: set.embroideries.map((tag) => ({ ...tag, designId: id(tag.designId) })),
                         makkhis: set.makkhis.map((tag) => ({ ...tag, designId: id(tag.designId) })),
@@ -224,11 +251,7 @@ const createOrder = async (req, res) => {
         if (!data) {
             return common.sendError(res, 400, 'Something on this order is invalid. Please reload the page and try again.');
         }
-        const result = await orderService.createOrder(req.vendorId, data, req.user._id, {
-            websiteMasterData: req.websiteMasterData,
-            companyMasterData: req.companyMasterData,
-            companySettingsData: req.companySettingsData
-        });
+        const result = await orderService.createOrder(req.vendorId, data, req.user._id, masterData(req));
         if (!result.isSuccess) {
             return common.sendError(res, result.statusCode, result.message);
         }
@@ -238,7 +261,8 @@ const createOrder = async (req, res) => {
             orderNumber: order.orderNumber,
             orderDate: order.orderDate,
             totalQuantity: order.totalQuantity,
-            totalAmount: order.totalAmount
+            totalAmount: order.totalAmount,
+            measurementsNote: result.meta.measurementsNote || null
         });
     } catch (error) {
         logger.logException('orderController: createOrder - Exception while creating order', { error });
@@ -419,7 +443,9 @@ const formatOrderForEdit = (order) => {
 const masterData = (req) => ({
     websiteMasterData: req.websiteMasterData,
     companyMasterData: req.companyMasterData,
-    companySettingsData: req.companySettingsData
+    companySettingsData: req.companySettingsData,
+    // For the history of the customer's saved measurements.
+    actorName: req.authUser?.name || null
 });
 
 const getOrders = async (req, res) => {
@@ -537,7 +563,8 @@ const updateOrder = async (req, res) => {
             totalQuantity: order.totalQuantity,
             totalAmount: order.totalAmount,
             // Notes fabric that could not go back to stock, if any.
-            message: result.message
+            message: result.message,
+            measurementsNote: result.meta.measurementsNote || null
         });
     } catch (error) {
         logger.logException('orderController: updateOrder - Exception while updating order', { error });
@@ -596,6 +623,7 @@ const deleteOrder = async (req, res) => {
 };
 
 export default {
+    getCustomerPrefetch,
     getOrderFormData,
     getFabricRolls,
     createOrder,

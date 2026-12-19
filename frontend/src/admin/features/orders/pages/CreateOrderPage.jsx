@@ -28,7 +28,7 @@ import {
   listClothProblems,
   BASE_BLOCK,
 } from '../orderForm';
-import { focusField } from '../../../../utils/focusField';
+import { focusField, clearFieldHighlight } from '../../../../utils/focusField';
 import { rollUsage, copyFabricLines } from '../orderFabrics';
 import { EMPTY_PAYMENT, paymentFromSaved, paymentSummary, paymentPayload } from '../orderPayment';
 import PaymentFields from '../components/PaymentFields';
@@ -487,6 +487,17 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   }, [data, isManualNumber, orderNumber, customer, selectedTypeIds, sections, typeById, subTypesEnabled, limits, designsAvailable, fabricCatalog, paymentError]);
   const problems = useMemo(() => (showProblems ? collectProblems() : []), [showProblems, collectProblems]);
 
+  // The field glowing after "go to this problem": it keeps glowing until its
+  // problem is fixed (or another one is opened), and stops when leaving the page.
+  const [glowingFieldId, setGlowingFieldId] = useState(null);
+  useEffect(() => {
+    if (glowingFieldId && !problems.some((problem) => problem.fieldId === glowingFieldId)) {
+      clearFieldHighlight();
+      setGlowingFieldId(null);
+    }
+  }, [glowingFieldId, problems]);
+  useEffect(() => clearFieldHighlight, []);
+
   // Opens every cloth / sub type / measurement holding one of these problems.
   const revealProblems = (list) => {
     const byType = {};
@@ -505,6 +516,7 @@ const CreateOrderPage = ({ orderId = null, basePath }) => {
   // Takes the user to the field of one problem (opening what hides it) and highlights it.
   const goToProblem = (problem, openAlso = [problem]) => {
     revealProblems(openAlso);
+    setGlowingFieldId(problem.fieldId);
     focusField(problem.fieldId);
   };
 

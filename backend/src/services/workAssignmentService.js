@@ -412,7 +412,7 @@ const returnOutHousePieces = async (vendorId, set, fromWork, count, nextWorkName
  */
 const assignWork = async (vendorId, orderId, data, actor) => {
     try {
-        const { workId, shares } = data;
+        const { workId, fromWorkId, shares } = data;
         return await orderService.withOrderLock(vendorId, orderId, async () => {
             try {
                 const order = await orderService.findLiveOrder(vendorId, orderId, { orderNumber: 1, orderDate: 1, customer: 1, items: 1, status: 1 });

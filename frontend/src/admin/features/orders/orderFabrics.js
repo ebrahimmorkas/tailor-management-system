@@ -73,6 +73,30 @@ export const fabricLineFromSaved = (line) => ({
  */
 export const copyFabricLines = (lines) => lines.map((line) => ({ ...line, id: nextLineId(), metersBrought: '', rolls: [] }));
 
+/**
+ * The rows' pieces made to add up to `quantity` (e.g. fabric copied from an
+ * order with a different quantity): one row takes every piece; with fewer
+ * pieces the rows are filled in order (rows left with none are dropped);
+ * with more, the extra pieces go to the first row. Rows that already add up,
+ * or an invalid quantity, are left as they are.
+ */
+export const fitFabricPieces = (lines, quantity) => {
+  const total = Number(quantity);
+  if (!Number.isInteger(total) || total < 1 || lines.length === 0 || fabricPieces(lines) === total) return lines;
+  if (lines.length === 1) return [{ ...lines[0], pieces: String(total) }];
+  const covered = fabricPieces(lines);
+  if (covered < total) {
+    return lines.map((line, index) => (index === 0 ? { ...line, pieces: String(piecesOf(line) + total - covered) } : line));
+  }
+  let left = total;
+  return lines.reduce((kept, line) => {
+    const pieces = Math.min(piecesOf(line), left);
+    left -= pieces;
+    if (pieces > 0) kept.push({ ...line, pieces: String(pieces) });
+    return kept;
+  }, []);
+};
+
 /** Meters as typed: digits and one dot, 2 decimals. */
 export const sanitizeMeters = (text) => sanitizeDecimalInput(text, { decimals: 2, maxWholeDigits: 4 });
 
@@ -183,7 +207,8 @@ export const validateFabrics = (set, quantity, limits, fabricCatalog) => {
   if (!result.set && !fabricCatalog.on && covered > quantity) {
     result.set = `The customer's fabric covers ${covered} pieces, but this measurement has only ${quantity}.`;
   } else if (!result.set && fabricCatalog.on && covered !== quantity) {
-    result.set = `The fabrics cover ${covered} of ${quantity} piece${quantity === 1 ? '' : 's'} - every piece needs exactly one fabric.`;
+    const plural = (n) => `${n} piece${n === 1 ? '' : 's'}`;
+    result.set = `The fabric rows are for ${plural(covered)}, but this measurement has ${plural(quantity)} - change "Pieces" so they add up to ${quantity} (every piece needs exactly one fabric).`;
   }
   return result;
 };

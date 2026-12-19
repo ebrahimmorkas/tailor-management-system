@@ -12,7 +12,7 @@
 // (prices are never taken - they always come from today's masters).
 
 import { BASE_BLOCK, createSet, createSection, hasSubTypes, setHasMeasurements, withSubTypes } from './orderForm';
-import { fabricLineFromSaved, FABRIC_SOURCES } from './orderFabrics';
+import { fabricLineFromSaved, fitFabricPieces, FABRIC_SOURCES } from './orderFabrics';
 import { profilesFor, valuesOf, sameValues } from '../customerMeasurements/utils/profiles';
 
 export const NO_PREFETCH = Object.freeze({ measurements: false, notes: false, clothes: false, fabrics: false, designs: false });
@@ -66,9 +66,11 @@ const tagsFromLast = (tags, catalog) => (tags || [])
   .filter((tag) => catalog?.byId.has(tag.designId))
   .map((tag) => ({ id: tag.designId, quantity: String(tag.pieces) }));
 
-const fabricsFromLast = (lines, fabricCatalog) => (lines || [])
+// The last order's fabric rows for a set of `quantity` pieces (that order
+// may have had more or fewer pieces, so the rows are fitted to this one).
+const fabricsFromLast = (lines, fabricCatalog, quantity) => fitFabricPieces((lines || [])
   .filter((line) => line.source !== FABRIC_SOURCES.shop || fabricCatalog.byId.has(line.fabricId))
-  .map((line) => fabricLineFromSaved({ ...line, metersBrought: null, rolls: [] }));
+  .map((line) => fabricLineFromSaved({ ...line, metersBrought: null, rolls: [] })), quantity);
 
 /**
  * The block's sets with what was chosen: the first empty set from the saved
@@ -90,7 +92,7 @@ export const prefillBlock = (block, { typeId, blockKey, choices, profiles, lastI
       next = { ...next, embroideries: tagsFromLast(lastSet.embroideries, designCatalog.embroidery), makkhis: tagsFromLast(lastSet.makkhis, designCatalog.makkhi) };
     }
     if (lastSet && choices.fabrics && fabricCatalog.on) {
-      const lines = fabricsFromLast(lastSet.fabrics, fabricCatalog);
+      const lines = fabricsFromLast(lastSet.fabrics, fabricCatalog, next.quantity);
       if (lines.length) next = { ...next, fabrics: lines };
     }
     return next;

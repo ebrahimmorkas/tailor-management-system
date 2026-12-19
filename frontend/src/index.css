@@ -5,3 +5,20 @@
   from { transform: translateX(100%); }
   to { transform: translateX(0); }
 }
+
+/* A field that needs fixing (utils/focusField.js): a red ring that keeps
+   softly glowing until the problem is fixed or another one is opened. */
+@keyframes field-attention {
+  0%, 100% { box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgb(239 68 68 / 0.55), 0 0 6px 4px rgb(239 68 68 / 0.15); }
+  50% { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgb(239 68 68 / 0.95), 0 0 18px 8px rgb(239 68 68 / 0.35); }
+}
+.field-attention {
+  border-radius: 0.5rem;
+  animation: field-attention 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-attention {
+    animation: none;
+    box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgb(239 68 68 / 0.85);
+  }
+}
